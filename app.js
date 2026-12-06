@@ -339,6 +339,7 @@ $('#add').addEventListener('click',()=>openForm(null));
 window.addEventListener('storage',e=>{if(e.key==='dejavu-items'){items=ls.get('dejavu-items',[]);render()}});
 
 render();
+if(ls.get('dejavu-items',null)===null){fetch('depart.json').then(r=>r.ok?r.json():null).then(d=>{if(!d||!Array.isArray(d.items)||items.length)return;items=d.items.filter(x=>x&&x.titre&&TNAME[x.type]);persist();render();fillPosters()}).catch(()=>{})}
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 fillPosters();
 }
