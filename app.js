@@ -1,0 +1,344 @@
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s*\((anime)\)\s*$/,'').trim();
+const uid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
+const safeImg=u=>typeof u==='string'&&/^https:\/\/(image\.tmdb\.org|s4\.anilist\.co|covers\.openlibrary\.org)\//.test(u)?u:'';
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+const ICON={
+ film:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4"/></svg>',
+ serie:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 21h8M9 2l3 4 3-4"/></svg>',
+ manga:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6c-2-2-5-2.5-9-2v15c4-.5 7 0 9 2 2-2 5-2.5 9-2V4c-4-.5-7 0-9 2z"/><path d="M12 6v15"/></svg>',
+ livre:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M19 19v2H6"/></svg>'};
+const TNAME={film:'Film',serie:'Série',livre:'Livre',manga:'Manga'};
+const READ=t=>t==='livre'||t==='manga';
+const statsFor=t=>t==='film'?['fait','avoir','abandon']:['fait','encours','avoir','abandon'];
+const sLabel=(s,t)=>({fait:READ(t)?'Lu':(t==='serie'?'Vue':'Vu'),encours:'En cours',avoir:READ(t)?'À lire':'À voir',abandon:'Abandonné'})[s]||'';
+const fmtDate=d=>{if(!d)return'';const[y,m,j]=d.split('-').map(Number);if(!y)return'';return new Date(y,(m||1)-1,j||1).toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'})};
+const emoOf=c=>c.emoji||EMO[c.type+'|'+c.titre]||EMO[c.titre]||'';
+const key=(t,ti)=>t+'|'+norm(ti);
+
+/* ---------- stockage ---------- */
+let items=ls.get('dejavu-items',[]);if(!Array.isArray(items))items=[];
+function persist(){if(!ls.set('dejavu-items',items))toast('Impossible d\'enregistrer : la mémoire du navigateur est pleine.');ls.set('dv-lastsave',Date.now())}
+function put(it){const i=items.findIndex(x=>x.id===it.id);if(i>=0)items[i]=it;else items.push(it);persist();render()}
+function del(id){items=items.filter(x=>x.id!==id);persist();render()}
+function clean(o){const r={};for(const[k,v]of Object.entries(o))if(v!==''&&v!=null)r[k]=v;return r}
+
+/* ---------- sources d'images ---------- */
+const CFG=window.DV_CONFIG||{};
+const tmdbKey=()=>ls.get('dv-tmdb','')||CFG.tmdbKey||'';
+const TIMG='https://image.tmdb.org/t/p/w342';
+async function tmdb(path,params={}){
+  const k=tmdbKey();if(!k)throw new Error('nokey');
+  const u=new URL('https://api.themoviedb.org/3'+path);u.searchParams.set('api_key',k);u.searchParams.set('language','fr-FR');
+  for(const[a,b]of Object.entries(params))u.searchParams.set(a,b);
+  const r=await fetch(u);if(!r.ok)throw new Error('tmdb '+r.status);return r.json();
+}
+const AFIELDS='id title{romaji english} coverImage{large} volumes status startDate{year} staff(perPage:2,sort:RELEVANCE){nodes{name{full}}}';
+async function anilist(query,variables){
+  const r=await fetch('https://graphql.anilist.co',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({query,variables})});
+  if(!r.ok)throw new Error('anilist '+r.status);return (await r.json()).data;
+}
+const fromTmdb=(m,kind)=>({type:kind==='tv'?'serie':'film',titre:kind==='tv'?m.name:m.title,annee:String((kind==='tv'?m.first_air_date:m.release_date)||'').slice(0,4),poster:m.poster_path?TIMG+m.poster_path:'',ext:{src:'tmdb',kind,id:m.id}});
+const fromAni=m=>({type:'manga',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.staff&&m.staff.nodes||[]).map(n=>n.name.full).join(', '),poster:m.coverImage&&m.coverImage.large||'',tomes:m.status==='FINISHED'&&m.volumes?m.volumes:null,ext:{src:'anilist',id:m.id}});
+async function search(type,q){
+  if(type==='film'){const d=await tmdb('/search/movie',{query:q,include_adult:'false'});return d.results.slice(0,8).map(m=>fromTmdb(m,'movie'))}
+  if(type==='serie'){const d=await tmdb('/search/tv',{query:q,include_adult:'false'});return d.results.slice(0,8).map(m=>fromTmdb(m,'tv'))}
+  if(type==='manga'){const d=await anilist(`query($s:String){Page(perPage:8){media(search:$s,type:MANGA,sort:SEARCH_MATCH){${AFIELDS}}}}`,{s:q});return d.Page.media.map(fromAni)}
+  const u=new URL('https://openlibrary.org/search.json');u.searchParams.set('q',q);u.searchParams.set('limit','8');u.searchParams.set('fields','key,title,author_name,first_publish_year,cover_i');
+  const r=await fetch(u);if(!r.ok)throw new Error('ol');const d=await r.json();
+  return d.docs.map(b=>({type:'livre',titre:b.title,auteur:(b.author_name||[])[0]||'',annee:b.first_publish_year?String(b.first_publish_year):'',poster:b.cover_i?`https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg`:'',ext:{src:'ol',id:b.key}}));
+}
+async function details(r){
+  try{
+    if(r.ext&&r.ext.src==='tmdb'&&r.ext.kind==='tv'){const d=await tmdb('/tv/'+r.ext.id);return {auteur:(d.created_by||[]).map(x=>x.name).join(', '),nbSaisons:d.number_of_seasons||null}}
+    if(r.ext&&r.ext.src==='tmdb'){const d=await tmdb('/movie/'+r.ext.id+'/credits');return {auteur:(d.crew||[]).filter(x=>x.job==='Director').map(x=>x.name).slice(0,2).join(', ')}}
+  }catch(e){}
+  return {};
+}
+let pcache=ls.get('dv-pc',{});
+async function best(type,titre,annee){
+  const k=key(type,titre)+'|'+(annee||'');if(k in pcache)return pcache[k];
+  let res=null;
+  try{const q=titre.replace(/\s*\(anime\)\s*$/i,'');const l=await search(type==='serie'&&/\(anime\)/i.test(titre)?'serie':type,q);
+    res=(annee&&l.find(x=>x.annee===String(annee)))||l.find(x=>x.poster)||l[0]||null;
+    if(res)res={poster:res.poster,ext:res.ext,tomes:res.tomes||null};
+  }catch(e){if(String(e.message)==='nokey')return null;return null}
+  pcache[k]=res;ls.set('dv-pc',pcache);return res;
+}
+
+/* ---------- liste ---------- */
+let fType='tout',fStat='tous',q='',tri='recent';
+function view(){
+  const nq=norm(q);
+  let v=items.filter(i=>i.statut!=='ignore'&&(fType==='tout'||i.type===fType)&&(fStat==='tous'||i.statut===fStat)&&(!nq||norm(i.titre).includes(nq)||norm(i.auteur).includes(nq)||norm(i.commentaire).includes(nq)));
+  if(tri==='titre')v.sort((a,b)=>norm(a.titre).localeCompare(norm(b.titre),'fr'));
+  else if(tri==='note')v.sort((a,b)=>(b.note||0)-(a.note||0)||norm(a.titre).localeCompare(norm(b.titre),'fr'));
+  else v.sort((a,b)=>(a.statut==='encours'?0:1)-(b.statut==='encours'?0:1)||(b.date||'').localeCompare(a.date||'')||(b.maj||0)-(a.maj||0));
+  return v;
+}
+let shown=60;
+function render(){
+  const c=t=>items.filter(i=>i.type===t&&i.statut==='fait').length;
+  $('#stats').innerHTML=`<span class="stat"><b>${c('film')}</b>films</span><span class="stat"><b>${c('serie')}</b>séries</span><span class="stat"><b>${c('livre')}</b>livres</span><span class="stat"><b>${c('manga')}</b>mangas</span>`;
+  const v=view();
+  if(!items.filter(i=>i.statut!=='ignore').length){$('#list').innerHTML=`<div class="empty"><b>Ta liste est vide</b>Ouvre « Suggestions » en haut : je te propose des titres, tu dis si tu les as vus et tu les notes. Ou ajoute un titre avec « + Ajouter ».</div>`;return}
+  if(!v.length){$('#list').innerHTML=`<div class="empty"><b>Rien ici</b>Aucun titre ne correspond à ta recherche.</div>`;return}
+  $('#list').innerHTML=v.slice(0,shown).map(i=>{
+    const meta=[TNAME[i.type],i.auteur&&esc(i.auteur),i.annee&&esc(i.annee)].filter(Boolean).join(' · ');
+    const st=`<span class="pill ${esc(i.statut)}">${esc(sLabel(i.statut,i.type))}</span>`;
+    const stars=i.note?`<span class="stars" aria-label="${+i.note} sur 5">${'★'.repeat(i.note)}${'☆'.repeat(5-i.note)}</span>`:'';
+    const d=i.date?`<span>${esc(fmtDate(i.date))}</span>`:'';
+    const ep=i.type==='serie'&&i.statut==='encours'?`<div class="ep"><span>Saison ${esc(i.saison||1)}${i.nbSaisons?'/'+esc(i.nbSaisons):''} · Épisode ${esc(i.episode||0)}</span><button data-ep="${esc(i.id)}">+1 épisode</button><button data-sa="${esc(i.id)}">Saison suivante</button></div>`:'';
+    const tm=i.type==='manga'&&i.statut!=='avoir'&&(i.tome||i.statut==='encours')?`<div class="ep"><span>Tome ${esc(i.tome||0)}${i.tomes?` / ${esc(i.tomes)}`:''}</span>${i.statut!=='encours'?'':`<button data-tm="${esc(i.id)}">+1 tome</button>`}</div>`:'';
+    const img=safeImg(i.poster);const em=emoOf(i);
+    return `<article class="tk"><div class="stub ${esc(i.type)}">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:em?`<span class="em">${esc(em)}</span>`:ICON[i.type]||ICON.film}</div><div><button class="body" data-id="${esc(i.id)}"><p class="t">${esc(i.titre)}</p><div class="m">${meta}${st}${stars}${d}</div>${i.commentaire?`<div class="cm">${esc(i.commentaire)}</div>`:''}</button>${ep||tm?`<div style="padding:0 14px 12px 18px">${ep}${tm}</div>`:''}</div></article>`;
+  }).join('')+(v.length>shown?`<button class="iab" id="more">Afficher la suite (${v.length-shown})</button>`:'');
+}
+
+/* compléter les affiches manquantes en arrière-plan */
+let filling=false;
+async function fillPosters(){
+  if(filling)return;filling=true;
+  for(const it of [...items]){
+    if(it.poster||it.pTried||it.statut==='ignore')continue;
+    if(!READ(it.type)&&!tmdbKey())continue;
+    const r=await best(it.type,it.titre,it.annee);
+    const cur=items.find(x=>x.id===it.id);if(!cur)continue;
+    const upd={...cur,pTried:1};if(r&&r.poster){upd.poster=r.poster;upd.ext=r.ext;if(cur.type==='manga'&&!cur.tomes&&r.tomes)upd.tomes=r.tomes}
+    const i=items.findIndex(x=>x.id===it.id);items[i]=upd;persist();render();
+    await new Promise(r=>setTimeout(r,350));
+  }
+  filling=false;
+}
+
+/* ---------- toast ---------- */
+let tt=null,undoFn=null;
+function toast(msg,undo){$('#tmsg').textContent=msg;undoFn=undo||null;$('#tundo').classList.toggle('hide',!undo);$('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),undo?6000:2600)}
+$('#tundo').addEventListener('click',()=>{$('#toast').classList.remove('on');if(undoFn)undoFn()});
+function seg(el,opts,cur,cb){el.innerHTML=opts.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${v===cur}">${l}</button>`).join('');el.onclick=e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));cb(b.dataset.v)}}
+function close(){document.querySelectorAll('.ov').forEach(o=>o.classList.remove('on'))}
+document.querySelectorAll('.ov').forEach(o=>o.addEventListener('click',e=>{if(e.target===o||e.target.closest('[data-close]'))close()}));
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+
+/* ---------- formulaire ---------- */
+let cur=null,ed=null,pick=null;
+function setRate(n){cur.note=n;$('#frate').innerHTML=[1,2,3,4,5].map(k=>`<button type="button" data-k="${k}" class="${k<=n?'on':''}" aria-label="${k} étoile${k>1?'s':''}">★</button>`).join('')}
+$('#frate').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setRate(+b.dataset.k===cur.note?0:+b.dataset.k)});
+function paintForm(){
+  const t=cur.type;
+  $('#ftype').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===t));
+  $('#lauteur').textContent=t==='manga'?'Mangaka':t==='livre'?'Auteur·ice':(t==='serie'?'Créateur·ice':'Réalisateur·ice');
+  if(!statsFor(t).includes(cur.statut))cur.statut='fait';
+  seg($('#fstat'),statsFor(t).map(s=>[s,sLabel(s,t)]),cur.statut,v=>{cur.statut=v;if(v==='fait'&&!$('#fdate').value)$('#fdate').value=today();paintForm()});
+  $('#fep').classList.toggle('hide',!(t==='serie'&&cur.statut!=='avoir'));
+  $('#ftome').classList.toggle('hide',t!=='manga');
+  $('#ldate').textContent=cur.statut==='encours'?'Commencé le':(READ(t)?'Lu le':'Vu le');
+  dupCheck();
+}
+function dupCheck(){const n=norm($('#ftit').value);const d=n&&items.find(i=>i.id!==cur.id&&i.type===cur.type&&norm(i.titre)===n&&i.statut!=='ignore');$('#dup').textContent=d?'Ce titre est déjà dans ta liste.':''}
+let st=null,sq=0;
+$('#ftit').addEventListener('input',()=>{
+  dupCheck();pick=null;clearTimeout(st);const v=$('#ftit').value.trim();
+  if(ed||v.length<2){$('#fres').innerHTML='';return}
+  st=setTimeout(async()=>{
+    const my=++sq;
+    if(!READ(cur.type)&&!tmdbKey()){$('#fres').innerHTML='<p class="hint">Ajoute ta clé TMDB dans les réglages pour chercher les films et séries.</p>';return}
+    try{const l=await search(cur.type,v);if(my!==sq)return;window._res=l;
+      $('#fres').innerHTML=l.map((r,ix)=>{const img=safeImg(r.poster);return `<button type="button" data-ix="${ix}"><span class="th">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:ICON[r.type]}</span><span><b>${esc(r.titre)}</b><small>${esc([r.annee,r.auteur].filter(Boolean).join(' · '))}</small></span></button>`}).join('')||'<p class="hint">Aucun résultat, tu peux l\'ajouter tel quel.</p>';
+    }catch(e){if(my===sq)$('#fres').innerHTML='<p class="hint">Recherche indisponible pour le moment, tu peux l\'ajouter tel quel.</p>'}
+  },350);
+});
+$('#fres').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;const r=(window._res||[])[+b.dataset.ix];if(!r)return;
+  pick=r;$('#ftit').value=r.titre;$('#fan').value=r.annee||'';if(r.auteur)$('#faut').value=r.auteur;if(r.tomes)$('#ftot').value=r.tomes;
+  $('#fres').innerHTML='';dupCheck();
+  const d=await details(r);if(pick!==r)return;Object.assign(pick,d);if(d.auteur&&!$('#faut').value)$('#faut').value=d.auteur;
+});
+$('#ftype').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cur.type=b.dataset.v;pick=null;$('#fres').innerHTML='';paintForm();$('#ftit').dispatchEvent(new Event('input'))}});
+function openForm(it){
+  ed=it||null;pick=null;
+  cur=it?{...it}:{type:fType==='tout'?'film':fType,statut:'fait',note:0};
+  $('#ftitle').textContent=it?'Modifier':'Ajouter';
+  $('#ftit').value=cur.titre||'';$('#faut').value=cur.auteur||'';$('#fan').value=cur.annee||'';
+  $('#fsa').value=cur.saison||'';$('#fepi').value=cur.episode??'';$('#fto').value=cur.tome??'';$('#ftot').value=cur.tomes||'';
+  $('#fdate').value=it?(cur.date||''):today();$('#fcm').value=cur.commentaire||'';$('#fres').innerHTML='';
+  $('#ferr').textContent='';$('#fdel').classList.toggle('hide',!it);
+  setRate(cur.note||0);paintForm();
+  $('#ov').classList.add('on');setTimeout(()=>{if(!it)$('#ftit').focus()},60);
+}
+$('#form').addEventListener('submit',e=>{
+  e.preventDefault();
+  const titre=$('#ftit').value.trim();
+  if(!titre){$('#ferr').textContent='Il faut au moins un titre.';$('#ftit').focus();return}
+  const t=cur.type,serie=t==='serie'&&cur.statut!=='avoir';
+  const base=ed?{...ed}:{id:uid(),cree:Date.now()};
+  const data=clean({...base,type:t,titre,auteur:$('#faut').value.trim(),annee:$('#fan').value.trim(),statut:cur.statut,note:cur.note||0,date:$('#fdate').value,
+    saison:serie&&$('#fsa').value?Math.max(1,parseInt($('#fsa').value)||1):null,episode:serie&&$('#fepi').value!==''?Math.max(0,parseInt($('#fepi').value)||0):null,
+    tome:t==='manga'&&$('#fto').value!==''?Math.max(0,parseInt($('#fto').value)||0):null,tomes:t==='manga'&&$('#ftot').value?Math.max(1,parseInt($('#ftot').value)||1):null,
+    commentaire:$('#fcm').value.trim(),maj:Date.now()});
+  if(pick){data.poster=pick.poster||data.poster;data.ext=pick.ext;if(pick.nbSaisons)data.nbSaisons=pick.nbSaisons}
+  else if(ed&&(ed.titre!==titre||ed.type!==t)){delete data.poster;delete data.ext;delete data.pTried}
+  if(serie&&cur.statut==='encours'){data.saison=data.saison||1;data.episode=data.episode??0}
+  put(data);close();toast(ed?'Modifié.':'Ajouté à ta liste.');fillPosters();
+});
+$('#fdel').addEventListener('click',()=>{if(!ed)return;const keep={...ed};del(ed.id);close();toast('« '+keep.titre+' » supprimé.',()=>put(keep))});
+
+$('#list').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.id==='more'){shown+=60;render();return}
+  const id=b.dataset.id||b.dataset.ep||b.dataset.sa||b.dataset.tm;const it=items.find(i=>i.id===id);if(!it)return;
+  if(b.dataset.id){openForm(it);return}
+  if(b.dataset.tm){const nt=(it.tome||0)+1,fin=it.tomes&&nt>=it.tomes;put({...it,tome:nt,...(fin?{statut:'fait',date:today()}:{}),maj:Date.now()});toast(fin?`Tome ${nt} lu, terminé !`:`Tome ${nt} lu.`);return}
+  if(b.dataset.ep){put({...it,episode:(it.episode||0)+1,maj:Date.now()});toast(`Épisode ${(it.episode||0)+1} vu.`);return}
+  put({...it,saison:(it.saison||1)+1,episode:0,maj:Date.now()});toast(`Saison ${(it.saison||1)+1} commencée.`);
+});
+
+/* ---------- ajout en lot ---------- */
+let bT='film',bS='fait';
+function paintBulk(){$('#btype').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===bT));if(!statsFor(bT).includes(bS))bS='fait';seg($('#bstat'),statsFor(bT).map(s=>[s,sLabel(s,bT)]),bS,v=>{bS=v})}
+$('#btype').addEventListener('click',e=>{const b=e.target.closest('button');if(b){bT=b.dataset.v;paintBulk()}});
+$('#bulk').addEventListener('click',()=>{bT=fType==='tout'?'film':fType;paintBulk();$('#berr').textContent='';$('#ovb').classList.add('on');setTimeout(()=>$('#btxt').focus(),60)});
+$('#bform').addEventListener('submit',e=>{
+  e.preventDefault();
+  const lines=$('#btxt').value.split('\n').map(l=>l.trim()).filter(Boolean);
+  if(!lines.length){$('#berr').textContent='Écris au moins un titre.';return}
+  const have=new Set(items.filter(i=>i.type===bT).map(i=>norm(i.titre)));let n=0,skip=0;
+  for(const l of lines){const m=l.match(/^(.*?)\s*\((\d{4})\)\s*$/);const titre=(m?m[1]:l).trim();
+    if(!titre||have.has(norm(titre))){skip++;continue}
+    items.push(clean({id:uid(),type:bT,titre,annee:m?m[2]:'',statut:bS,note:0,cree:Date.now(),maj:Date.now()}));have.add(norm(titre));n++}
+  persist();render();$('#btxt').value='';close();
+  toast(`${n} titre${n>1?'s':''} ajouté${n>1?'s':''}${skip?`, ${skip} déjà présent${skip>1?'s':''}`:''}. Je cherche les affiches.`);fillPosters();
+});
+
+/* ---------- suggestions ---------- */
+let sType='tout',sStep='ask',sCur=null,sTmp={},sLast=null;
+let extra=ls.get('dv-extra',[]);if(!Array.isArray(extra))extra=[];
+let skipped=new Set(ls.get('dv-skip',[]));
+const saveSkip=()=>ls.set('dv-skip',[...skipped]);
+const seed=SUGG.map((a,i)=>({type:a[0],titre:a[1],annee:a[2],auteur:a[3],tomes:a[4]||null,r:((i*2654435761)>>>0)%1000})).sort((a,b)=>a.r-b.r);
+function pool(){
+  const known=new Set(items.map(i=>key(i.type,i.titre)));const seen=new Set();
+  return [...extra,...seed].filter(x=>{const k=key(x.type,x.titre);if(known.has(k)||skipped.has(k)||seen.has(k))return false;seen.add(k);return sType==='tout'||x.type===sType});
+}
+const posterFor=c=>c.poster||(pcache[key(c.type,c.titre)+'|'+(c.annee||'')]||{}).poster||'';
+function prefetch(p){p.slice(0,4).forEach(c=>{if(!posterFor(c)&&(READ(c.type)||tmdbKey()))best(c.type,c.titre,c.annee).then(()=>{if(sCur===c&&sStep==='ask')sRender()})})}
+function sRender(){
+  const p=pool();if(sStep==='ask')sCur=p[0]||null;
+  const n=items.filter(i=>i.statut!=='ignore').length;
+  $('#sfoot').textContent=`${n} titre${n>1?'s':''} dans ta liste · ${p.length} suggestion${p.length>1?'s':''} restante${p.length>1?'s':''}`;
+  const undo=sLast?`<button type="button" class="lnk" id="sundo">Annuler ma dernière réponse (${esc(sLast.titre)})</button>`:'';
+  if(!sCur){$('#scard').innerHTML=`<div class="empty"><b>Plus rien à proposer ici</b>Touche « Plus de suggestions » juste en dessous.${skipped.size?`<br><button type="button" class="lnk" id="sreset">Revoir les ${skipped.size} titres passés</button>`:''}</div>${undo}`;return}
+  prefetch(p);
+  const c=sCur,t=c.type,meta=[c.auteur,c.annee,c.tomes?c.tomes+' tomes':''].filter(Boolean).map(esc).join(' · ');
+  let qq='';
+  if(sStep==='ask'){
+    qq=`<p class="sq">Tu ${READ(t)?"l'as lu":"l'as vu"} ?</p><div class="sacts">
+      <button type="button" class="btn" data-a="fait">${READ(t)?'Oui, lu':'Oui, vu'}${t==='serie'||t==='manga'?' en entier':''}</button>
+      ${t!=='film'?`<button type="button" class="btn alt" data-a="encours">${t==='serie'?'Je la regarde en ce moment':'Je suis en train de le lire'}</button>`:''}
+      <div class="two"><button type="button" class="btn alt" data-a="avoir">${READ(t)?'À lire':'À voir'}</button><button type="button" class="btn alt" data-a="ignore">Pas pour moi</button></div>
+      <button type="button" class="lnk" data-a="skip">Je ne connais pas, passer</button></div>`;
+  }else if(sStep==='prog'){
+    qq=(t==='manga'?`<p class="sq">Tu en es à quel tome ?</p><div class="sin"><label>Dernier tome lu<input id="sto" type="number" min="1" inputmode="numeric" value="1"></label><label>Tomes parus<input id="stot" type="number" min="1" inputmode="numeric" value="${esc(c.tomes||'')}"></label></div>`
+      :`<p class="sq">Tu en es où ?</p><div class="sin"><label>Saison<input id="ssa" type="number" min="1" inputmode="numeric" value="1"></label><label>Épisode<input id="sepi" type="number" min="0" inputmode="numeric" value="1"></label></div>`)
+      +`<div class="sacts" style="margin-top:10px"><button type="button" class="btn" data-a="progok">Continuer</button></div>`;
+  }else{
+    qq=`<p class="sq">Ta note ?</p><div class="big">${[1,2,3,4,5].map(k=>`<button type="button" data-n="${k}" aria-label="${k} sur 5">★</button>`).join('')}</div><button type="button" class="lnk" data-n="0">Sans note</button>`;
+  }
+  let h=0;for(const ch of c.titre)h=(h*31+ch.charCodeAt(0))>>>0;const hu=h%360;const emo=emoOf(c);const img=safeImg(posterFor(c));
+  const post=`<div class="post${img?' has':''}" aria-hidden="true" style="background:linear-gradient(160deg,hsl(${hu} 70% 50%),hsl(${(hu+50)%360} 65% 28%))">${img?`<img src="${esc(img)}" alt="">`:''}${ICON[t]}${emo?`<span class="em">${esc(emo)}</span>`:''}<b>${esc(c.titre)}</b><i>${esc(c.annee||'')}</i></div>`;
+  $('#scard').innerHTML=`<div class="scard"><div class="shead ${esc(t)}">${ICON[t]}${esc(TNAME[t])}</div><div class="sbody">${post}<p class="stit">${esc(c.titre)}</p><div class="smeta">${meta}</div>${qq}</div></div>${undo}`;
+}
+function sSave(statut,note){
+  const c=sCur,pc=pcache[key(c.type,c.titre)+'|'+(c.annee||'')]||{};
+  const data=clean({id:uid(),type:c.type,titre:c.titre,auteur:c.auteur||'',annee:c.annee||'',statut,note:note||0,poster:posterFor(c),ext:c.ext||pc.ext,cree:Date.now(),maj:Date.now(),...sTmp});
+  const tomes=c.tomes||pc.tomes;
+  if(c.type==='manga'&&tomes&&data.tomes==null)data.tomes=tomes;
+  if(c.type==='manga'&&statut==='fait'&&data.tomes&&data.tome==null)data.tome=data.tomes;
+  sStep='ask';sTmp={};put(data);sLast={id:data.id,titre:c.titre};sRender();
+}
+$('#scard').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.id==='sundo'){del(sLast.id);sLast=null;toast('Réponse annulée.');sStep='ask';sRender();return}
+  if(b.id==='sreset'){skipped.clear();saveSkip();sRender();return}
+  if(sStep==='saving')return;
+  const a=b.dataset.a;
+  if(a==='skip'){skipped.add(key(sCur.type,sCur.titre));saveSkip();sRender();return}
+  if(a==='avoir'||a==='ignore'){sSave(a,0);return}
+  if(a==='fait'){sTmp={};sStep='rate';sCur.st='fait';sRender();return}
+  if(a==='encours'){sTmp={};sCur.st='encours';sStep='prog';sRender();return}
+  if(a==='progok'){
+    if(sCur.type==='manga'){const v=parseInt($('#sto').value),tt=parseInt($('#stot').value);sTmp={tome:Math.max(0,v||0)};if(tt>0)sTmp.tomes=tt}
+    else sTmp={saison:Math.max(1,parseInt($('#ssa').value)||1),episode:Math.max(0,parseInt($('#sepi').value)||0)};
+    sStep='rate';sRender();return}
+  if(b.dataset.n!=null){sStep='saving';b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.n<=+b.dataset.n));setTimeout(()=>sSave(sCur.st,+b.dataset.n),180)}
+});
+$('#stype').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;sType=b.dataset.v;$('#stype').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));sStep='ask';sRender()});
+$('#sopen').addEventListener('click',()=>{sStep='ask';sRender();$('#ovs').classList.add('on')});
+
+/* plus de suggestions : recommandations à partir de ce que tu as aimé, sinon les classiques */
+let page=ls.get('dv-page',{film:0,serie:0,manga:0});
+$('#smore').addEventListener('click',async()=>{
+  const btn=$('#smore');btn.disabled=true;btn.textContent='Je cherche des idées…';$('#serr').textContent='';
+  const want=t=>sType==='tout'||sType===t;const found=[];
+  const liked=items.filter(i=>i.note>=4&&i.ext&&(i.ext.src==='tmdb'||i.ext.src==='anilist')&&want(i.type)).sort(()=>Math.random()-.5).slice(0,5);
+  try{
+    for(const it of liked){
+      if(it.ext.src==='tmdb'&&tmdbKey()){const k=it.ext.kind==='tv'?'tv':'movie';const d=await tmdb(`/${k}/${it.ext.id}/recommendations`);found.push(...d.results.slice(0,10).map(m=>fromTmdb(m,k)))}
+      if(it.ext.src==='anilist'){const d=await anilist(`query($id:Int){Media(id:$id){recommendations(perPage:10,sort:RATING_DESC){nodes{mediaRecommendation{${AFIELDS} type}}}}}`,{id:it.ext.id});
+        found.push(...d.Media.recommendations.nodes.map(n=>n.mediaRecommendation).filter(m=>m&&m.type==='MANGA').map(fromAni))}
+    }
+    if(found.length<10){
+      if(want('film')&&tmdbKey()){page.film++;const d=await tmdb('/movie/top_rated',{page:page.film,region:'FR'});found.push(...d.results.map(m=>fromTmdb(m,'movie')))}
+      if(want('serie')&&tmdbKey()){page.serie++;const d=await tmdb('/tv/top_rated',{page:page.serie});found.push(...d.results.map(m=>fromTmdb(m,'tv')))}
+      if(want('manga')){page.manga++;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:MANGA,sort:POPULARITY_DESC){${AFIELDS}}}}`,{p:page.manga});found.push(...d.Page.media.map(fromAni))}
+      ls.set('dv-page',page);
+    }
+    const ks=new Set(extra.map(x=>key(x.type,x.titre)));
+    const add=found.filter(x=>x.titre&&!ks.has(key(x.type,x.titre))&&ks.add(key(x.type,x.titre)));
+    extra=[...add.sort(()=>Math.random()-.5),...extra].slice(0,600);ls.set('dv-extra',extra);
+    sStep='ask';sRender();
+    $('#serr').textContent=add.length?'':(want('livre')&&sType==='livre'?'Pas de nouvelles idées de livres pour le moment.':'Pas de nouvelles idées trouvées, réessaie.');
+    if(add.length)toast(`${add.length} nouvelles idées.`);
+  }catch(e){$('#serr').textContent=String(e.message)==='nokey'?'Ajoute ta clé TMDB dans les réglages pour les films et séries.':'Impossible de chercher des idées pour le moment. Vérifie ta connexion.'}
+  btn.disabled=false;btn.textContent='Plus de suggestions selon mes goûts';
+});
+
+/* ---------- réglages ---------- */
+function paintSettings(){
+  $('#gtm').textContent=tmdbKey()?'La clé est en place : les affiches des films et séries s\'affichent.':'Sans clé TMDB, les films et séries n\'ont pas d\'affiche. Colle ici ta clé « API Key ».';
+  $('#gkey').value=ls.get('dv-tmdb','');
+  const l=ls.get('dv-lastexp',0);$('#gsave').textContent='Ta liste est enregistrée dans ce navigateur, sur cet appareil. '+(l?'Dernière sauvegarde téléchargée le '+new Date(l).toLocaleDateString('fr-FR')+'.':'Télécharge une sauvegarde de temps en temps pour ne rien perdre.');
+}
+$('#gear').addEventListener('click',()=>{paintSettings();$('#gmsg').textContent='';$('#ovg').classList.add('on')});
+$('#gkeyok').addEventListener('click',()=>{const v=$('#gkey').value.trim();ls.set('dv-tmdb',v);pcache=Object.fromEntries(Object.entries(pcache).filter(([,v])=>v));ls.set('dv-pc',pcache);items=items.map(i=>({...i,pTried:undefined}));persist();paintSettings();toast(v?'Clé enregistrée.':'Clé retirée.');fillPosters()});
+$('#gexp').addEventListener('click',()=>{
+  const blob=new Blob([JSON.stringify({app:'dejavu',version:1,exporte:new Date().toISOString(),items},null,1)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='dejavu-sauvegarde-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();
+  ls.set('dv-lastexp',Date.now());paintSettings();
+});
+$('#gimp').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{const d=JSON.parse(await f.text());const arr=Array.isArray(d)?d:d.items;if(!Array.isArray(arr))throw 0;
+    const okT=new Set(['film','serie','livre','manga']);let n=0;
+    for(const x of arr){if(!x||!okT.has(x.type)||typeof x.titre!=='string')continue;const it={...x,id:String(x.id||uid())};
+      if(it.poster&&!safeImg(it.poster))delete it.poster;const i=items.findIndex(y=>y.id===it.id||(y.type===it.type&&norm(y.titre)===norm(it.titre)));if(i>=0)items[i]={...items[i],...it,id:items[i].id};else items.push(it);n++}
+    persist();render();$('#gmsg').textContent=`${n} titre${n>1?'s':''} restauré${n>1?'s':''}.`;fillPosters();
+  }catch(err){$('#gmsg').textContent='Ce fichier n\'est pas une sauvegarde Déjà vu.'}
+  e.target.value='';
+});
+
+/* ---------- filtres ---------- */
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;fType=b.dataset.t;shown=60;document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+document.querySelector('.chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;fStat=b.dataset.s;shown=60;document.querySelectorAll('.chips button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+$('#q').addEventListener('input',e=>{q=e.target.value;shown=60;render()});
+$('#tri').addEventListener('change',e=>{tri=e.target.value;render()});
+$('#add').addEventListener('click',()=>openForm(null));
+window.addEventListener('storage',e=>{if(e.key==='dejavu-items'){items=ls.get('dejavu-items',[]);render()}});
+
+render();
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+fillPosters();
+}
