@@ -43,6 +43,8 @@
     <button data-t="serie" aria-pressed="false">Séries</button>
     <button data-t="livre" aria-pressed="false">Livres</button>
     <button data-t="manga" aria-pressed="false">Mangas</button>
+    <button data-t="anime" aria-pressed="false">Animés</button>
+    <button data-t="spectacle" aria-pressed="false">Spectacles</button>
   </div>
   <div class="bar">
     <input id="q" type="search" placeholder="Rechercher dans ma liste…" aria-label="Rechercher" autocomplete="off">
@@ -75,13 +77,20 @@
       <button type="button" data-v="serie">Série</button>
       <button type="button" data-v="livre">Livre</button>
       <button type="button" data-v="manga">Manga</button>
+      <button type="button" data-v="anime">Animé</button>
+      <button type="button" data-v="spectacle">Spectacle</button>
     </div>
     <label>Titre<input id="ftit" required autocomplete="off" placeholder="Tape un titre, je le cherche"></label>
     <div class="res" id="fres"></div>
     <div class="warn" id="dup"></div>
     <div class="row">
       <label><span id="lauteur">Réalisateur·ice</span><input id="faut" autocomplete="off"></label>
-      <label>Année<input id="fan" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+      <label id="lan">Année<input id="fan" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+      <label id="llieu" class="hide">Lieu<input id="flieu" autocomplete="off" placeholder="Salle, ville…"></label>
+    </div>
+    <div id="fsortew" class="hide">
+      <div style="font-size:14px;font-weight:600;margin-bottom:4px">Genre</div>
+      <div class="seg" id="fsorte" role="group" aria-label="Genre de spectacle"></div>
     </div>
     <div>
       <div style="font-size:14px;font-weight:600;margin-bottom:4px">Statut</div>
@@ -94,6 +103,10 @@
     <div class="row" id="ftome">
       <label>Dernier tome lu<input id="fto" type="number" min="0" inputmode="numeric"></label>
       <label>Tomes parus<input id="ftot" type="number" min="1" inputmode="numeric"></label>
+    </div>
+    <div class="row" id="fani">
+      <label>Dernier épisode vu<input id="fae" type="number" min="0" inputmode="numeric"></label>
+      <label>Nombre d'épisodes<input id="faet" type="number" min="1" inputmode="numeric"></label>
     </div>
     <div>
       <div style="font-size:14px;font-weight:600">Ma note</div>
@@ -117,6 +130,8 @@
       <button type="button" data-v="serie">Séries</button>
       <button type="button" data-v="livre">Livres</button>
       <button type="button" data-v="manga">Mangas</button>
+      <button type="button" data-v="anime">Animés</button>
+      <button type="button" data-v="spectacle">Spectacles</button>
     </div>
     <div class="seg" id="bstat" role="group" aria-label="Statut"></div>
     <label>Un titre par ligne
@@ -147,7 +162,7 @@
 <div class="ov" id="ovn">
   <div class="sheet f">
     <h2>Nouveautés<button type="button" class="x" data-close aria-label="Fermer">×</button></h2>
-    <p class="hint" id="nsub">Les nouveaux épisodes des séries que tu suis, et les prochaines dates de sortie.</p>
+    <p class="hint" id="nsub">Les nouveaux épisodes des séries et animés que tu suis, et les prochaines dates de sortie.</p>
     <div id="nlist"></div>
     <div class="box" id="nics">
       <b>Être prévenu sur ton téléphone</b>
@@ -175,7 +190,7 @@
       <label>Clé API TMDB<input id="gkey" autocomplete="off" spellcheck="false"></label>
       <button type="button" class="btn sec" id="gkeyok">Enregistrer la clé</button>
     </div>
-    <p class="hint">Affiches et informations : TMDB (films et séries, ce site utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB), AniList (mangas), Open Library (livres).</p>
+    <p class="hint">Affiches et informations : TMDB (films et séries, ce site utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB), AniList (mangas et animés), Open Library (livres).</p>
   </div>
 </div>
 
