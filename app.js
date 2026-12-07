@@ -116,16 +116,50 @@ async function best(type,titre,annee){
 try{localStorage.removeItem('dv-wp')}catch(e){}
 /* ---------- synopsis : chargé seulement quand on l'ouvre ---------- */
 /* TMDB en français (sinon anglais), AniList (souvent en anglais), Open Library (livres) */
-let sync=ls.get('dv-syn',{});if(!sync||typeof sync!=='object')sync={};
+let sync=ls.get('dv-syn2',{});if(!sync||typeof sync!=='object')sync={};
+try{localStorage.removeItem('dv-syn')}catch(e){}
 const synOk=ext=>!!(ext&&ext.id!=null&&(ext.src==='tmdb'||ext.src==='anilist'||(ext.src==='ol'&&/^\/works\/OL\d+W$/.test(String(ext.id)))));
 const plain=h=>{const d=document.createElement('div');d.innerHTML=String(h||'').replace(/<br\s*\/?>/gi,'\n');return (d.textContent||'').replace(/\n{3,}/g,'\n\n').trim()};
+/* traduction automatique anglais → français, sans clé : traducteur intégré au navigateur s'il existe, sinon Google, sinon MyMemory */
+function chunks(t,max){const out=[];let cur='';for(const p of t.replace(/([.!?…])\s+/g,'$1\u0001').split(/\u0001|\n+/)){if(!p)continue;if((cur+' '+p).length>max&&cur){out.push(cur);cur=''}
+  if(p.length>max){for(let k=0;k<p.length;k+=max)out.push(p.slice(k,k+max))}else cur=cur?cur+' '+p:p}if(cur)out.push(cur);return out}
+async function toFr(t){
+  const paras=t.split(/\n+/).filter(Boolean);
+  /* le traducteur intégré peut ne jamais répondre : 4 s maximum */
+  const lim=(pr,ms)=>Promise.race([pr,new Promise((_,no)=>setTimeout(()=>no(new Error('lent')),ms))]);
+  try{if(self.Translator&&(await lim(Translator.availability({sourceLanguage:'en',targetLanguage:'fr'}),2000))==='available'){const tr=await lim(Translator.create({sourceLanguage:'en',targetLanguage:'fr'}),4000);const o=[];for(const p of paras)o.push(await lim(tr.translate(p),4000));const t2=o.join('\n').trim();if(t2)return t2}}catch(e){}
+  try{const o=[];for(const p of paras){const part=[];for(const c of chunks(p,1500)){const u=new URL('https://translate.googleapis.com/translate_a/single');u.search=new URLSearchParams({client:'gtx',sl:'en',tl:'fr',dt:'t',q:c});
+      const r=await fetch(u);if(!r.ok)throw 0;const d=await r.json();part.push(d[0].map(x=>x[0]).join(''))}o.push(part.join(' '))}
+    const t2=o.join('\n').trim();if(t2)return t2}catch(e){}
+  const o=[];for(const p of paras){const part=[];for(const c of chunks(p,450)){const u=new URL('https://api.mymemory.translated.net/get');u.search=new URLSearchParams({q:c,langpair:'en|fr'});
+    const r=await fetch(u);if(!r.ok)throw new Error('tr');const d=await r.json();const x=d&&d.responseData&&d.responseData.translatedText;
+    if(d.responseStatus!=200||!x||/MYMEMORY WARNING/i.test(x))throw new Error('tr');part.push(plain(x))}o.push(part.join(' '))}
+  return o.join('\n').trim();
+}
+/* animés : TMDB a presque toujours le résumé en français ; on retrouve l'animé par son titre et son année */
+async function animeFrTmdb(m){
+  if(!tmdbKey()||!m)return '';
+  const movie=m.format==='MOVIE',titles=[m.title&&m.title.english,m.title&&m.title.romaji].filter(Boolean),y=m.startDate&&m.startDate.year;
+  for(const q of titles){for(const withY of y?[true,false]:[false]){
+    const d=await tmdb(movie?'/search/movie':'/search/tv',{query:q,...(withY?{[movie?'year':'first_air_date_year']:String(y)}:{})});
+    const r=(d.results||[]).find(x=>(x.genre_ids||[]).includes(16)&&x.original_language==='ja'&&x.overview);if(r)return r.overview;}}
+  return '';
+}
+const trTried=new Set();
 async function synopsis(ext){
-  const k=xid(ext);if(sync[k])return sync[k];
-  let t='',en=false;
-  if(ext.src==='tmdb'){const path=`/${ext.kind==='tv'?'tv':'movie'}/${ext.id}`;t=(await tmdb(path)).overview||'';if(!t){t=(await tmdb(path,{language:'en-US'})).overview||'';en=!!t}}
-  else if(ext.src==='anilist'){const d=await anilist('query($id:Int){Media(id:$id){description(asHtml:false)}}',{id:ext.id});t=plain(d.Media&&d.Media.description).replace(/\(Source:[^)]*\)\s*$/i,'').trim();en=!!t}
-  else{const r=await fetch('https://openlibrary.org'+ext.id+'.json');if(!r.ok)throw new Error('ol');const d=await r.json();t=String(typeof d.description==='object'?d.description&&d.description.value||'':d.description||'').replace(/\r/g,'').split(/\n-{3,}|\n\(\[source\]/)[0].trim()}
-  const r={t,en};sync[k]=r;const ks=Object.keys(sync);if(ks.length>200)delete sync[ks[0]];ls.set('dv-syn',sync);return r;
+  const k=xid(ext);let c=sync[k];
+  if(!c){
+    let t='',en=false;
+    if(ext.src==='tmdb'){const path=`/${ext.kind==='tv'?'tv':'movie'}/${ext.id}`;t=(await tmdb(path)).overview||'';if(!t){t=(await tmdb(path,{language:'en-US'})).overview||'';en=!!t}}
+    else if(ext.src==='anilist'){const d=await anilist('query($id:Int){Media(id:$id){type format title{english romaji} startDate{year} description(asHtml:false)}}',{id:ext.id});const m=d.Media;
+      if(m&&m.type==='ANIME'){try{t=await animeFrTmdb(m)}catch(e){}}
+      if(!t){t=plain(m&&m.description).replace(/\(Source:[^)]*\)\s*$/i,'').replace(/\n*Note:[\s\S]*$/i,'').trim();en=!!t}}
+    else{const r=await fetch('https://openlibrary.org'+ext.id+'.json');if(!r.ok)throw new Error('ol');const d=await r.json();t=String(typeof d.description==='object'?d.description&&d.description.value||'':d.description||'').replace(/\r/g,'').split(/\n-{3,}|\n\(\[source\]/)[0].trim();en=!!t}
+    c={t,en};
+  }
+  /* texte étranger : on tente la traduction (une fois par visite si elle échoue) */
+  if(c.en&&c.t&&!trTried.has(k)){trTried.add(k);try{const fr=await toFr(c.t);if(fr&&fr!==c.t)c={t:fr,tr:1}}catch(e){}}
+  sync[k]=c;const ks=Object.keys(sync);if(ks.length>200)delete sync[ks[0]];ls.set('dv-syn2',sync);return c;
 }
 function synBox(ext){return synOk(ext)?`<details class="syn" data-k="${esc(xid(ext))}"><summary>Synopsis</summary><div class="synt"></div></details>`:''}
 /* ext des boîtes ouvertes, retrouvé par sa clé */
@@ -136,7 +170,7 @@ document.addEventListener('toggle',async e=>{
   const box=d.querySelector('.synt');if(box.dataset.done)return;const ext=synExt.get(d.dataset.k);if(!ext)return;
   box.textContent='Chargement…';
   try{const r=await synopsis(ext);box.dataset.done=1;
-    box.innerHTML=r.t?`${r.en?'<small class="hint">Pas de résumé en français, voici celui en anglais.</small>':''}<p>${esc(r.t).replace(/\n+/g,'</p><p>')}</p>`:'<small class="hint">Pas de synopsis disponible.</small>'}
+    box.innerHTML=r.t?`${r.en?'<small class="hint">Traduction indisponible pour le moment, voici le résumé en anglais.</small>':''}<p>${esc(r.t).replace(/\n+/g,'</p><p>')}</p>${r.tr?'<small class="hint">Traduit automatiquement de l\'anglais.</small>':''}`:'<small class="hint">Pas de synopsis disponible.</small>'}
   catch(e){box.innerHTML=`<small class="hint">${String(e.message)==='nokey'?'Ajoute ta clé TMDB dans les réglages pour lire les synopsis des films et séries.':'Synopsis indisponible pour le moment. Vérifie ta connexion.'}</small>`}
 },true);
 
