@@ -966,7 +966,7 @@ $('#add').addEventListener('click',()=>openForm(null));
 window.addEventListener('storage',e=>{if(e.key===IKEY()){items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];takeSnap();render()}});
 
 /* ---------- changement de profil ---------- */
-function paintProfil(){$('#profil').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===profil));document.title='Déjà vu · '+profil}
+function paintProfil(){$('#profil').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===profil));document.title='Déjà vu · '+profil;document.documentElement.dataset.p=profil;const tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=profil==='PPI'?'#ff8dc0':'#111111'}
 $('#profil').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.dataset.p===profil||!PROFILS.includes(b.dataset.p))return;
   profil=b.dataset.p;ls.set('dv-profil',profil);
   items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];takeSnap();
