@@ -773,7 +773,7 @@ $('#stats').addEventListener('click',()=>{const ys=statsYears(),cy=String(new Da
 function paintSettings(){
   $('#gtm').textContent=tmdbKey()?'La clé est en place : les affiches des films et séries s\'affichent.':'Sans clé TMDB, les films et séries n\'ont pas d\'affiche. Colle ici ta clé « API Key ».';
   $('#gkey').value=ls.get('dv-tmdb','');
-  const l=ls.get(pk('dv-lastexp'),0);$('#gsave').textContent=stok()?'La liste de '+profil+' est enregistrée sur cet appareil et en ligne (synchro activée). Tu peux quand même télécharger une sauvegarde.':'La liste de '+profil+' est enregistrée dans ce navigateur, sur cet appareil. '+(l?'Dernière sauvegarde téléchargée le '+new Date(l).toLocaleDateString('fr-FR')+'.':'Télécharge une sauvegarde de temps en temps pour ne rien perdre.');
+  const l=ls.get(pk('dv-lastexp'),0);$('#gsave').textContent=(stok()?'Les listes sont enregistrées sur cet appareil et en ligne (synchro activée). Tu peux quand même télécharger une sauvegarde.':'Les listes sont enregistrées dans ce navigateur, sur cet appareil. '+(l?'Dernière sauvegarde téléchargée le '+new Date(l).toLocaleDateString('fr-FR')+'.':'Télécharge une sauvegarde de temps en temps pour ne rien perdre.'))+' Le fichier contient les listes de MLO et de PPI.';
 }
 async function paintStore(){
   const w=[];
@@ -784,21 +784,58 @@ async function paintStore(){
 }
 $('#gear').addEventListener('click',()=>{paintSettings();paintSync();$('#gtokmsg').textContent='';paintStore();$('#gmsg').textContent='';$('#ovg').classList.add('on')});
 $('#gkeyok').addEventListener('click',()=>{const v=$('#gkey').value.trim();ls.set('dv-tmdb',v);ls.set('dv-tmdb-t',Date.now());syncSoon();pcache=Object.fromEntries(Object.entries(pcache).filter(([,v])=>v));ls.set('dv-pc',pcache);items=items.map(i=>({...i,pTried:undefined}));persist(true);paintSettings();toast(v?'Clé enregistrée.':'Clé retirée.');fillPosters()});
+/* sauvegarde : un seul fichier avec les deux listes (MLO et PPI) ; la clé GitHub n'y est jamais */
+const listOf=p=>p===profil?items:(a=>Array.isArray(a)?a:[])(ls.get(pkp(p,'dejavu-items'),[]));
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 $('#gexp').addEventListener('click',()=>{
-  const blob=new Blob([JSON.stringify({app:'dejavu',version:1,profil,exporte:new Date().toISOString(),items},null,1)],{type:'application/json'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='dejavu-'+profil+'-sauvegarde-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();
-  ls.set(pk('dv-lastexp'),Date.now());paintSettings();
+  const profils={},skip={};for(const p of PROFILS){profils[p]=listOf(p);skip[p]=ls.get(pkp(p,'dv-skip'),[])}
+  download('dejavu-sauvegarde-'+today()+'.json',JSON.stringify({app:'dejavu',version:2,exporte:new Date().toISOString(),profils,skip,tmdb:ls.get('dv-tmdb','')||undefined},null,1),'application/json');
+  const now=Date.now();for(const p of PROFILS)ls.set(pkp(p,'dv-lastexp'),now);paintSettings();paintBackupNudge();
+  toast('Sauvegarde téléchargée (listes de MLO et PPI).');
 });
+/* tableau pour Excel / Numbers : la liste du profil affiché */
+$('#gcsv').addEventListener('click',()=>{
+  const c=v=>{const t=String(v??'');return /[;"\n\r]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t};
+  const H=['Type','Titre','Auteur','Année','Statut','Ma note','Date','Saison','Épisode','Tome','Chapitre','Genres','Lieu','Commentaire','Ajouté le'];
+  const rows=items.filter(i=>i.statut!=='ignore').sort((a,b)=>a.type.localeCompare(b.type)||norm(a.titre).localeCompare(norm(b.titre),'fr')).map(i=>[TNAME[i.type],i.titre,i.auteur,i.annee,sLabel(i.statut,i.type),i.note||'',i.date,i.saison,i.episode,i.tome,i.chapitre,genresOf(i).join(', '),i.lieu,i.commentaire,i.cree?dayOf(i.cree):'']);
+  download('dejavu-'+profil+'-'+today()+'.csv','﻿'+[H,...rows].map(r=>r.map(c).join(';')).join('\r\n'),'text/csv');
+  toast('Tableau téléchargé ('+rows.length+' titres).');
+});
+/* fusionne une liste sauvegardée dans une liste existante : même identifiant ou même titre = mis à jour */
+function restoreInto(list,arr){
+  const okT=new Set(Object.keys(TNAME)),now=Date.now();let n=0;list=[...list];
+  for(const x of arr){if(!x||!okT.has(x.type)||typeof x.titre!=='string')continue;const it={...x,id:String(x.id||uid())};
+    if(it.poster&&!safeImg(it.poster))delete it.poster;const i=list.findIndex(y=>y.id===it.id||(y.type===it.type&&norm(y.titre)===norm(it.titre)));
+    /* l'heure de modification sert à la synchro : seulement si le titre change vraiment */
+    if(i>=0){const m={...list[i],...it,id:list[i].id};list[i]=sig(m)===sig(list[i])?list[i]:{...m,sy:now}}else list.push({...it,sy:now});n++}
+  return [list,n];
+}
 $('#gimp').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;
-  try{const d=JSON.parse(await f.text());const arr=Array.isArray(d)?d:d.items;if(!Array.isArray(arr))throw 0;
-    const okT=new Set(Object.keys(TNAME));let n=0;
-    for(const x of arr){if(!x||!okT.has(x.type)||typeof x.titre!=='string')continue;const it={...x,id:String(x.id||uid())};
-      if(it.poster&&!safeImg(it.poster))delete it.poster;const i=items.findIndex(y=>y.id===it.id||(y.type===it.type&&norm(y.titre)===norm(it.titre)));if(i>=0)items[i]={...items[i],...it,id:items[i].id};else items.push(it);n++}
-    persist();render();$('#gmsg').textContent=`${n} titre${n>1?'s':''} restauré${n>1?'s':''} dans la liste de ${profil}.`;fillPosters();
+  try{const d=JSON.parse(await f.text());const msg=[];
+    if(d&&d.profils&&typeof d.profils==='object'){
+      for(const p of PROFILS){const arr=d.profils[p];if(!Array.isArray(arr))continue;
+        const[l,n]=restoreInto(listOf(p),arr);
+        if(p===profil){items=l;persist()}else{if(!ls.set(pkp(p,'dejavu-items'),l))throw 0;syncSoon()}
+        const sk=d.skip&&Array.isArray(d.skip[p])?d.skip[p]:[];if(sk.length){const m=[...new Set([...ls.get(pkp(p,'dv-skip'),[]),...sk])];ls.set(pkp(p,'dv-skip'),m);if(p===profil)skipped=new Set(m)}
+        msg.push(`${n} titre${n>1?'s':''} pour ${p}`)}
+      if(d.tmdb&&!tmdbKey()){ls.set('dv-tmdb',d.tmdb);ls.set('dv-tmdb-t',Date.now());paintSettings()}
+      if(!msg.length)throw 0;
+    }else{
+      const arr=Array.isArray(d)?d:d.items;if(!Array.isArray(arr))throw 0;
+      const[l,n]=restoreInto(items,arr);items=l;persist();msg.push(`${n} titre${n>1?'s':''} dans la liste de ${profil}`);
+    }
+    render();$('#gmsg').textContent='Restauré : '+msg.join(', ')+'.';fillPosters();
   }catch(err){$('#gmsg').textContent='Ce fichier n\'est pas une sauvegarde Déjà vu.'}
   e.target.value='';
 });
+/* petit rappel dans la liste quand il n'y a ni synchro ni sauvegarde récente */
+function paintBackupNudge(){
+  const l=ls.get(pk('dv-lastexp'),0),n=items.filter(i=>i.statut!=='ignore').length,hush=ls.get('dv-nudge-off',0);
+  const show=!stok()&&n>=15&&Date.now()-l>30*864e5&&Date.now()-hush>14*864e5;
+  $('#note').innerHTML=show?`<div class="nudge"><span>${l?'Ta dernière sauvegarde date du '+esc(new Date(l).toLocaleDateString('fr-FR'))+'.':'Tu n\'as jamais sauvegardé ta liste.'} Un fichier de secours évite de tout perdre.</span><button type="button" id="nudgego">Sauvegarder</button><button type="button" class="lnk" id="nudgeno" aria-label="Plus tard">Plus tard</button></div>`:'';
+}
+$('#note').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='nudgego')$('#gexp').click();else if(b.id==='nudgeno'){ls.set('dv-nudge-off',Date.now());paintBackupNudge()}});
 
 /* ---------- filtres ---------- */
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;fType=b.dataset.t;shown=60;document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
@@ -816,10 +853,10 @@ $('#profil').addEventListener('click',e=>{const b=e.target.closest('button');if(
   profil=b.dataset.p;ls.set('dv-profil',profil);
   items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];takeSnap();
   skipped=new Set(ls.get(pk('dv-skip'),[]));sLast=null;sStep='ask';
-  q='';$('#q').value='';fGenre='';shown=60;paintProfil();render();fillPosters();checkNew(false);toast('Liste de '+profil+'.')});
+  q='';$('#q').value='';fGenre='';shown=60;paintProfil();render();paintBackupNudge();fillPosters();checkNew(false);toast('Liste de '+profil+'.')});
 paintProfil();
 
-render();
+render();paintBackupNudge();
 if(profil==='MLO'&&ls.get('dejavu-items',null)===null){fetch('depart.json').then(r=>r.ok?r.json():null).then(d=>{if(!d||!Array.isArray(d.items)||profil!=='MLO'||items.length)return;items=d.items.filter(x=>x&&x.titre&&TNAME[x.type]);takeSnap();persist();render();fillPosters()}).catch(()=>{})}
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 if(ls.get(pk('dv-nvvu'),'')==='')ls.set(pk('dv-nvvu'),today());

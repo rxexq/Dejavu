@@ -170,3 +170,5 @@ button.stats{border:0;background:none;color:inherit;padding:0;text-align:start;w
 .mo{display:grid;grid-template-rows:18px minmax(0,1fr) 18px;height:100%;text-align:center}
 .mo i{align-self:end;background:var(--red);border-radius:4px 4px 0 0;margin:0 2px}
 .mv{font-size:12px;font-weight:600}.ml{font-size:11px;color:var(--mute)}
+.nudge{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--ink);font-size:14px;margin:4px 0}
+.nudge span{flex:1 1 220px}.nudge button:not(.lnk){border:0;background:var(--red);color:#fff;border-radius:10px;min-height:40px;padding:0 14px;font-weight:600}.nudge .lnk{min-height:40px}
