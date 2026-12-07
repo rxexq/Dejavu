@@ -114,6 +114,32 @@ async function best(type,titre,annee){
 }
 
 try{localStorage.removeItem('dv-wp')}catch(e){}
+/* ---------- synopsis : chargé seulement quand on l'ouvre ---------- */
+/* TMDB en français (sinon anglais), AniList (souvent en anglais), Open Library (livres) */
+let sync=ls.get('dv-syn',{});if(!sync||typeof sync!=='object')sync={};
+const synOk=ext=>!!(ext&&ext.id!=null&&(ext.src==='tmdb'||ext.src==='anilist'||(ext.src==='ol'&&/^\/works\/OL\d+W$/.test(String(ext.id)))));
+const plain=h=>{const d=document.createElement('div');d.innerHTML=String(h||'').replace(/<br\s*\/?>/gi,'\n');return (d.textContent||'').replace(/\n{3,}/g,'\n\n').trim()};
+async function synopsis(ext){
+  const k=xid(ext);if(sync[k])return sync[k];
+  let t='',en=false;
+  if(ext.src==='tmdb'){const path=`/${ext.kind==='tv'?'tv':'movie'}/${ext.id}`;t=(await tmdb(path)).overview||'';if(!t){t=(await tmdb(path,{language:'en-US'})).overview||'';en=!!t}}
+  else if(ext.src==='anilist'){const d=await anilist('query($id:Int){Media(id:$id){description(asHtml:false)}}',{id:ext.id});t=plain(d.Media&&d.Media.description).replace(/\(Source:[^)]*\)\s*$/i,'').trim();en=!!t}
+  else{const r=await fetch('https://openlibrary.org'+ext.id+'.json');if(!r.ok)throw new Error('ol');const d=await r.json();t=String(typeof d.description==='object'?d.description&&d.description.value||'':d.description||'').replace(/\r/g,'').split(/\n-{3,}|\n\(\[source\]/)[0].trim()}
+  const r={t,en};sync[k]=r;const ks=Object.keys(sync);if(ks.length>200)delete sync[ks[0]];ls.set('dv-syn',sync);return r;
+}
+function synBox(ext){return synOk(ext)?`<details class="syn" data-k="${esc(xid(ext))}"><summary>Synopsis</summary><div class="synt"></div></details>`:''}
+/* ext des boîtes ouvertes, retrouvé par sa clé */
+const synExt=new Map();
+function setSyn(el,ext){synExt.set(xid(ext),ext);el.innerHTML=synBox(ext)}
+document.addEventListener('toggle',async e=>{
+  const d=e.target;if(!d.matches||!d.matches('details.syn')||!d.open)return;
+  const box=d.querySelector('.synt');if(box.dataset.done)return;const ext=synExt.get(d.dataset.k);if(!ext)return;
+  box.textContent='Chargement…';
+  try{const r=await synopsis(ext);box.dataset.done=1;
+    box.innerHTML=r.t?`${r.en?'<small class="hint">Pas de résumé en français, voici celui en anglais.</small>':''}<p>${esc(r.t).replace(/\n+/g,'</p><p>')}</p>`:'<small class="hint">Pas de synopsis disponible.</small>'}
+  catch(e){box.innerHTML=`<small class="hint">${String(e.message)==='nokey'?'Ajoute ta clé TMDB dans les réglages pour lire les synopsis des films et séries.':'Synopsis indisponible pour le moment. Vérifie ta connexion.'}</small>`}
+},true);
+
 /* ---------- liste ---------- */
 let fType='tout',fStat='tous',q='',tri='recent',fGenre='',fNote='';
 /* genres : ceux trouvés sur TMDB / AniList, ou le genre choisi pour un spectacle */
@@ -257,11 +283,11 @@ $('#ftit').addEventListener('input',()=>{
 });
 $('#fres').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;const r=(window._res||[])[+b.dataset.ix];if(!r)return;
-  pick=r;$('#ftit').value=r.titre;$('#fan').value=r.annee||'';if(r.auteur)$('#faut').value=r.auteur;if(r.tomes)$('#ftot').value=r.tomes;if(r.chapitres)$('#fcht').value=r.chapitres;if(r.episodes)$('#faet').value=r.episodes;
+  pick=r;setSyn($('#fsyn'),r.ext);$('#ftit').value=r.titre;$('#fan').value=r.annee||'';if(r.auteur)$('#faut').value=r.auteur;if(r.tomes)$('#ftot').value=r.tomes;if(r.chapitres)$('#fcht').value=r.chapitres;if(r.episodes)$('#faet').value=r.episodes;
   $('#fres').innerHTML='';dupCheck();
   const d=await details(r);if(pick!==r)return;Object.assign(pick,d);if(d.auteur&&!$('#faut').value)$('#faut').value=d.auteur;
 });
-$('#ftype').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cur.type=b.dataset.v;pick=null;$('#fres').innerHTML='';paintForm();$('#ftit').dispatchEvent(new Event('input'))}});
+$('#ftype').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cur.type=b.dataset.v;pick=null;$('#fres').innerHTML='';setSyn($('#fsyn'),null);paintForm();$('#ftit').dispatchEvent(new Event('input'))}});
 function openForm(it){
   ed=it||null;pick=null;
   cur=it?{...it}:{type:fType==='tout'?'film':fType,statut:'fait',note:0};
@@ -269,7 +295,7 @@ function openForm(it){
   $('#ftit').value=cur.titre||'';$('#faut').value=cur.auteur||'';$('#fan').value=cur.annee||'';
   $('#fsa').value=cur.saison||'';$('#fepi').value=cur.episode??'';$('#fto').value=cur.tome??'';$('#ftot').value=cur.tomes||'';$('#fae').value=cur.type==='anime'?(cur.episode??''):'';$('#faet').value=cur.episodes||'';$('#fch').value=cur.chapitre??'';$('#fcht').value=cur.chapitres||'';$('#flieu').value=cur.lieu||'';
   $('#fdate').value=it?(cur.date||''):today();$('#fcm').value=cur.commentaire||'';$('#fres').innerHTML='';
-  $('#ferr').textContent='';$('#fdel').classList.toggle('hide',!it);
+  $('#ferr').textContent='';$('#fdel').classList.toggle('hide',!it);setSyn($('#fsyn'),cur.ext);
   setRate(cur.note||0);paintForm();
   $('#ov').classList.add('on');setTimeout(()=>{if(!it)$('#ftit').focus()},60);
 }
@@ -399,7 +425,8 @@ function sRender(){
   const post=`<div class="post${img?' has':''}" aria-hidden="true" style="background:linear-gradient(160deg,hsl(${hu} 70% 50%),hsl(${(hu+50)%360} 65% 28%))">${img?`<img src="${esc(img)}" alt="">`:''}${ICON[t]}${emo?`<span class="em">${esc(emo)}</span>`:''}<b>${esc(c.titre)}</b><i>${esc(c.annee||'')}</i></div>`;
   const vo=voteFor(c),vs=(extOf(c)||{}).src;
   const vhtml=vo&&(vs==='tmdb'||vs==='anilist')?`<div class="svote" title="Note moyenne du public sur ${vs==='tmdb'?'TMDB':'AniList'}">★ ${esc(vo.toFixed(1).replace('.',','))}<small>/10 · ${vs==='tmdb'?'TMDB':'AniList'}</small></div>`:'';
-  $('#scard').innerHTML=`<div class="scard"><div class="shead ${esc(t)}">${ICON[t]}${esc(TNAME[t])}</div><div class="sbody">${post}<p class="stit">${esc(c.titre)}</p><div class="smeta">${meta}</div>${vhtml}${qq}</div></div>${undo}`;
+  $('#scard').innerHTML=`<div class="scard"><div class="shead ${esc(t)}">${ICON[t]}${esc(TNAME[t])}</div><div class="sbody">${post}<p class="stit">${esc(c.titre)}</p><div class="smeta">${meta}</div>${vhtml}<div id="ssyn"></div>${qq}</div></div>${undo}`;
+  setSyn($('#ssyn'),extOf(c));
 }
 function sSave(statut,note){
   const c=sCur,pc=pcache[key(c.type,c.titre)+'|'+(c.annee||'')]||{};
