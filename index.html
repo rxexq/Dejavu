@@ -30,7 +30,7 @@
     <button class="gear" id="gear" aria-label="Réglages et sauvegarde"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     </div>
   </div>
-  <div class="stats" id="stats"></div>
+  <button type="button" class="stats" id="stats" aria-label="Mes stats"></button>
   <div class="hbtns">
     <button class="sbtn" id="sopen">Suggestions <small>réponds, je note pour toi</small></button>
     <button class="sbtn nvb" id="nopen" aria-label="Nouveautés">Nouveautés<span class="badge hide" id="nbadge"></span></button>
@@ -196,6 +196,14 @@
     </div>
     <button type="button" class="iab" id="nrefresh">Vérifier maintenant</button>
     <div class="warn" id="nerr"></div>
+  </div>
+</div>
+
+<div class="ov" id="ovst">
+  <div class="sheet f">
+    <h2>Mes stats<button type="button" class="x" data-close aria-label="Fermer">×</button></h2>
+    <div class="seg" id="styear" role="group" aria-label="Période"></div>
+    <div id="stbody"></div>
   </div>
 </div>
 
