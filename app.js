@@ -20,8 +20,13 @@ const emoOf=c=>c.emoji||EMO[c.type+'|'+c.titre]||EMO[c.titre]||'';
 const key=(t,ti)=>t+'|'+norm(ti);
 
 /* ---------- stockage ---------- */
-let items=ls.get('dejavu-items',[]);if(!Array.isArray(items))items=[];
-function persist(){if(!ls.set('dejavu-items',items))toast('Impossible d\'enregistrer : la mémoire du navigateur est pleine.');ls.set('dv-lastsave',Date.now())}
+/* profils : MLO garde les clés d'origine (aucune migration), PPI a les siennes */
+const PROFILS=['MLO','PPI'];
+let profil=ls.get('dv-profil','MLO');if(!PROFILS.includes(profil))profil='MLO';
+const pk=k=>profil==='MLO'?k:k+'-'+profil;
+const IKEY=()=>pk('dejavu-items');
+let items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];
+function persist(){if(!ls.set(IKEY(),items))toast('Impossible d\'enregistrer : la mémoire du navigateur est pleine.');ls.set('dv-lastsave',Date.now())}
 function put(it){const i=items.findIndex(x=>x.id===it.id);if(i>=0)items[i]=it;else items.push(it);persist();render()}
 function del(id){items=items.filter(x=>x.id!==id);persist();render()}
 function clean(o){const r={};for(const[k,v]of Object.entries(o))if(v!==''&&v!=null)r[k]=v;return r}
@@ -216,8 +221,8 @@ $('#bform').addEventListener('submit',e=>{
 /* ---------- suggestions ---------- */
 let sType='tout',sStep='ask',sCur=null,sTmp={},sLast=null;
 let extra=ls.get('dv-extra',[]);if(!Array.isArray(extra))extra=[];
-let skipped=new Set(ls.get('dv-skip',[]));
-const saveSkip=()=>ls.set('dv-skip',[...skipped]);
+let skipped=new Set(ls.get(pk('dv-skip'),[]));
+const saveSkip=()=>ls.set(pk('dv-skip'),[...skipped]);
 const seed=SUGG.map((a,i)=>({type:a[0],titre:a[1],annee:a[2],auteur:a[3],tomes:a[4]||null,r:((i*2654435761)>>>0)%1000})).sort((a,b)=>a.r-b.r);
 function pool(){
   const known=new Set(items.map(i=>key(i.type,i.titre)));const seen=new Set();
@@ -310,14 +315,14 @@ $('#smore').addEventListener('click',async()=>{
 function paintSettings(){
   $('#gtm').textContent=tmdbKey()?'La clé est en place : les affiches des films et séries s\'affichent.':'Sans clé TMDB, les films et séries n\'ont pas d\'affiche. Colle ici ta clé « API Key ».';
   $('#gkey').value=ls.get('dv-tmdb','');
-  const l=ls.get('dv-lastexp',0);$('#gsave').textContent='Ta liste est enregistrée dans ce navigateur, sur cet appareil. '+(l?'Dernière sauvegarde téléchargée le '+new Date(l).toLocaleDateString('fr-FR')+'.':'Télécharge une sauvegarde de temps en temps pour ne rien perdre.');
+  const l=ls.get(pk('dv-lastexp'),0);$('#gsave').textContent='La liste de '+profil+' est enregistrée dans ce navigateur, sur cet appareil. '+(l?'Dernière sauvegarde téléchargée le '+new Date(l).toLocaleDateString('fr-FR')+'.':'Télécharge une sauvegarde de temps en temps pour ne rien perdre.');
 }
 $('#gear').addEventListener('click',()=>{paintSettings();$('#gmsg').textContent='';$('#ovg').classList.add('on')});
 $('#gkeyok').addEventListener('click',()=>{const v=$('#gkey').value.trim();ls.set('dv-tmdb',v);pcache=Object.fromEntries(Object.entries(pcache).filter(([,v])=>v));ls.set('dv-pc',pcache);items=items.map(i=>({...i,pTried:undefined}));persist();paintSettings();toast(v?'Clé enregistrée.':'Clé retirée.');fillPosters()});
 $('#gexp').addEventListener('click',()=>{
-  const blob=new Blob([JSON.stringify({app:'dejavu',version:1,exporte:new Date().toISOString(),items},null,1)],{type:'application/json'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='dejavu-sauvegarde-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();
-  ls.set('dv-lastexp',Date.now());paintSettings();
+  const blob=new Blob([JSON.stringify({app:'dejavu',version:1,profil,exporte:new Date().toISOString(),items},null,1)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='dejavu-'+profil+'-sauvegarde-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();
+  ls.set(pk('dv-lastexp'),Date.now());paintSettings();
 });
 $('#gimp').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;
@@ -325,7 +330,7 @@ $('#gimp').addEventListener('change',async e=>{
     const okT=new Set(['film','serie','livre','manga']);let n=0;
     for(const x of arr){if(!x||!okT.has(x.type)||typeof x.titre!=='string')continue;const it={...x,id:String(x.id||uid())};
       if(it.poster&&!safeImg(it.poster))delete it.poster;const i=items.findIndex(y=>y.id===it.id||(y.type===it.type&&norm(y.titre)===norm(it.titre)));if(i>=0)items[i]={...items[i],...it,id:items[i].id};else items.push(it);n++}
-    persist();render();$('#gmsg').textContent=`${n} titre${n>1?'s':''} restauré${n>1?'s':''}.`;fillPosters();
+    persist();render();$('#gmsg').textContent=`${n} titre${n>1?'s':''} restauré${n>1?'s':''} dans la liste de ${profil}.`;fillPosters();
   }catch(err){$('#gmsg').textContent='Ce fichier n\'est pas une sauvegarde Déjà vu.'}
   e.target.value='';
 });
@@ -336,10 +341,19 @@ document.querySelector('.chips').addEventListener('click',e=>{const b=e.target.c
 $('#q').addEventListener('input',e=>{q=e.target.value;shown=60;render()});
 $('#tri').addEventListener('change',e=>{tri=e.target.value;render()});
 $('#add').addEventListener('click',()=>openForm(null));
-window.addEventListener('storage',e=>{if(e.key==='dejavu-items'){items=ls.get('dejavu-items',[]);render()}});
+window.addEventListener('storage',e=>{if(e.key===IKEY()){items=ls.get(IKEY(),[]);render()}});
+
+/* ---------- changement de profil ---------- */
+function paintProfil(){$('#profil').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===profil));document.title='Déjà vu · '+profil}
+$('#profil').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.dataset.p===profil||!PROFILS.includes(b.dataset.p))return;
+  profil=b.dataset.p;ls.set('dv-profil',profil);
+  items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];
+  skipped=new Set(ls.get(pk('dv-skip'),[]));sLast=null;sStep='ask';
+  q='';$('#q').value='';shown=60;paintProfil();render();fillPosters();toast('Liste de '+profil+'.')});
+paintProfil();
 
 render();
-if(ls.get('dejavu-items',null)===null){fetch('depart.json').then(r=>r.ok?r.json():null).then(d=>{if(!d||!Array.isArray(d.items)||items.length)return;items=d.items.filter(x=>x&&x.titre&&TNAME[x.type]);persist();render();fillPosters()}).catch(()=>{})}
+if(profil==='MLO'&&ls.get('dejavu-items',null)===null){fetch('depart.json').then(r=>r.ok?r.json():null).then(d=>{if(!d||!Array.isArray(d.items)||profil!=='MLO'||items.length)return;items=d.items.filter(x=>x&&x.titre&&TNAME[x.type]);persist();render();fillPosters()}).catch(()=>{})}
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 fillPosters();
 }
