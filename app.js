@@ -445,6 +445,7 @@ function sRender(){
       ${t!=='film'?`<button type="button" class="btn alt" data-a="encours">${t==='serie'?'Je la regarde en ce moment':t==='anime'?'Je le regarde en ce moment':'Je suis en train de le lire'}</button>`:''}
       <div class="two"><button type="button" class="btn alt" data-a="avoir">${READ(t)?'À lire':'À voir'}</button><button type="button" class="btn alt" data-a="ignore">Pas pour moi</button></div>
       <button type="button" class="btn alt" data-a="interesse">Ça m'intéresse, mais je ne ${READ(t)?'le lirai':'le verrai'} pas</button>
+      ${statsFor(t).includes('abandon')?`<button type="button" class="btn alt" data-a="abandon">J'ai abandonné en cours de route</button>`:''}
       <button type="button" class="lnk" data-a="skip">Je ne connais pas, passer</button></div>`;
   }else if(sStep==='prog'){
     qq=(t==='webtoon'?`<p class="sq">Tu en es à quel chapitre ?</p><div class="sin"><label>Dernier chapitre lu<input id="sch" type="number" min="1" inputmode="numeric" value="1"></label></div>`
@@ -480,7 +481,7 @@ $('#scard').addEventListener('click',e=>{
   if(sStep==='saving')return;
   const a=b.dataset.a;
   if(a==='skip'){skipped.add(key(sCur.type,sCur.titre));const e=xid(extOf(sCur));if(e)skipped.add(e);saveSkip();sRender();return}
-  if(a==='avoir'||a==='ignore'||a==='interesse'){sSave(a,0);return}
+  if(a==='avoir'||a==='ignore'||a==='interesse'||a==='abandon'){sSave(a,0);return}
   if(a==='fait'){sTmp={};sStep='rate';sCur.st='fait';sRender();return}
   if(a==='encours'){sTmp={};sCur.st='encours';sStep='prog';sRender();return}
   if(a==='progok'){
