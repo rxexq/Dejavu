@@ -50,9 +50,22 @@
   <div class="bar">
     <input id="q" type="search" placeholder="Rechercher dans ma liste…" aria-label="Rechercher" autocomplete="off">
     <select id="tri" aria-label="Trier">
-      <option value="recent">Récents</option>
-      <option value="titre">A → Z</option>
+      <option value="recent">Vus récemment</option>
+      <option value="ajout">Ajoutés récemment</option>
       <option value="note">Mieux notés</option>
+      <option value="notebas">Moins bien notés</option>
+      <option value="annee">Année de sortie</option>
+      <option value="titre">A → Z</option>
+    </select>
+  </div>
+  <div class="bar bar2">
+    <select id="genre" aria-label="Genre"><option value="">Tous les genres</option></select>
+    <select id="fnote" aria-label="Ma note">
+      <option value="">Toutes les notes</option>
+      <option value="5">★★★★★ seulement</option>
+      <option value="4">★★★★ et plus</option>
+      <option value="3">★★★ et plus</option>
+      <option value="0">Pas encore notés</option>
     </select>
   </div>
   <div class="chips" role="group" aria-label="Statut">
