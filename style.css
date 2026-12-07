@@ -180,3 +180,10 @@ a.wp{padding-left:10px}.wp small{color:var(--mute);font-weight:400}
 .wp img{width:26px;height:26px;border-radius:7px}
 .wh a{color:var(--redk)}
 #fwhere .wh{margin-top:0}#fwhere:empty{display:none}
+.hbtns{grid-template-columns:minmax(0,1fr) auto auto}
+.dv{border-top:1px solid var(--line)}.dv .nv{border-top:0}
+.dv:first-of-type{border-top:0}
+.dv.pick{background:light-dark(#fff6d6,#3a3018);border-radius:12px;padding:0 8px;margin:0 -8px}
+.dwh .wh{margin:0 0 10px}
+#dlist .nv{grid-template-columns:44px minmax(0,1fr) auto}
+#dlist .nv button{max-width:130px;white-space:normal;line-height:1.2;padding:4px 10px}

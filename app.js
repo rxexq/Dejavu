@@ -639,6 +639,72 @@ $('#nical').addEventListener('click',()=>{
   toast(`${n} sortie${n>1?'s':''} dans le fichier agenda. Ouvre-le pour les ajouter.`);
 });
 
+/* ---------- à deux : liste commune MLO + PPI ---------- */
+const OTHER=p=>p==='MLO'?'PPI':'MLO';
+const WANT=s=>s==='avoir'||s==='interesse';
+const LOVED=i=>i.statut==='fait'&&(i.note||0)>=4;
+const SOIREE=t=>t==='film'||t==='serie'||t==='anime'||t==='spectacle';
+let dType='soiree',dPicked='';
+function pairs(){
+  const A=listOf('MLO').filter(i=>i.statut!=='ignore'),B=listOf('PPI').filter(i=>i.statut!=='ignore');
+  const idx=new Map();for(const i of B){idx.set(wkey(i.type,i.titre),i);const e=xid(i.ext);if(e)idx.set(e,i)}
+  const find=i=>idx.get(xid(i.ext))||idx.get(wkey(i.type,i.titre));
+  const both=[],loveWant=[],together=[],discover=[],seenB=new Set();
+  for(const a of A){const b=find(a);
+    if(b){seenB.add(b.id);
+      if(WANT(a.statut)&&WANT(b.statut))both.push({a,b});
+      else if(LOVED(a)&&WANT(b.statut))loveWant.push({fan:'MLO',it:a,o:b,to:'PPI'});
+      else if(LOVED(b)&&WANT(a.statut))loveWant.push({fan:'PPI',it:b,o:a,to:'MLO'});
+      else if(a.statut==='encours'&&b.statut==='encours'&&(a.type==='serie'||a.type==='anime'))together.push({a,b});
+    }else if(LOVED(a))discover.push({fan:'MLO',it:a,to:'PPI'});
+  }
+  for(const b of B)if(!seenB.has(b.id)&&LOVED(b)&&!A.some(a=>a.type===b.type&&wkey(a.type,a.titre)===wkey(b.type,b.titre)))discover.push({fan:'PPI',it:b,to:'MLO'});
+  const okT=i=>dType==='tout'||(dType==='soiree'?SOIREE(i.type):dType==='lire'?READ(i.type):i.type===dType);
+  return {both:both.filter(x=>okT(x.a)),loveWant:loveWant.filter(x=>okT(x.it)).sort((x,y)=>(y.it.note||0)-(x.it.note||0)),
+    together:together.filter(x=>okT(x.a)),discover:discover.filter(x=>okT(x.it)&&x.it.type!=='spectacle').sort((x,y)=>(y.it.note||0)-(x.it.note||0)||added(y.it)-added(x.it)),
+    nA:A.length,nB:B.length};
+}
+const stars=n=>n?'★'.repeat(n):'';
+const progTxt=i=>i.type==='serie'?`S${i.saison||1}E${i.episode||0}`:`épisode ${i.episode||0}`;
+function dRow(it,line,extra){
+  const id=esc(it.id),k=xid(it.ext),canW=k&&(it.ext.src==='tmdb'||it.ext.src==='anilist')&&it.type!=='livre';
+  return `<div class="dv${dPicked===it.id?' pick':''}" data-row="${id}"><div class="nv">${nvThumb(it)}<div><b>${esc(it.titre)}</b><small>${line}</small></div>${extra||(canW?`<button type="button" data-dw="${id}">Où ${READ(it.type)?'lire':'regarder'}</button>`:'<span></span>')}</div><div class="dwh" id="dw-${id}"></div></div>`;
+}
+let dCache={};
+function paintDuo(){
+  seg($('#dtype'),[['soiree','À regarder'],['film','Films'],['serie','Séries'],['anime','Animés'],['lire','À lire'],['tout','Tout']],dType,v=>{dType=v;dPicked='';paintDuo()});
+  const P=pairs();dCache={};let h='';
+  const reg=it=>{dCache[it.id]=it;return it};
+  if(!P.nA||!P.nB){$('#dlist').innerHTML=`<div class="empty"><b>Il manque une liste</b>${!P.nB?'La liste de PPI est vide sur cet appareil.':'La liste de MLO est vide sur cet appareil.'} Remplis les deux, ou active la synchro dans ⚙️ pour récupérer l'autre liste.</div>`;$('#dpick').classList.add('hide');return}
+  const W=x=>READ(x.type)?'lire':'voir';
+  h+=`<div class="nsec">On veut tous les deux ${dType==='lire'?'le lire':'le voir'} (${P.both.length})</div>`;
+  h+=P.both.length?P.both.map(({a,b})=>dRow(reg(a),esc([TNAME[a.type],a.annee].filter(Boolean).join(' · '))+(a.statut==='interesse'||b.statut==='interesse'?` · <span class="hint">${a.statut==='interesse'?'MLO':'PPI'}${a.statut==='interesse'&&b.statut==='interesse'?' et PPI':''} : juste intéressé${a.statut==='interesse'&&b.statut==='interesse'?'s':''}</span>`:''))).join(''):`<p class="hint">Aucun titre en commun dans « À ${dType==='lire'?'lire':'voir'} » pour l'instant.</p>`;
+  if(P.together.length)h+=`<div class="nsec">Vous êtes dessus tous les deux</div>`+P.together.map(({a,b})=>dRow(reg(a),`MLO : ${esc(progTxt(a))} · PPI : ${esc(progTxt(b))}`)).join('');
+  if(P.loveWant.length)h+=`<div class="nsec">L'un a adoré, l'autre veut le ${dType==='lire'?'lire':'voir'}</div>`+P.loveWant.map(x=>dRow(reg(x.it),`${esc(x.fan)} a adoré <span class="stars">${stars(x.it.note)}</span> · ${esc(x.to)} veut le ${W(x.it)}`)).join('');
+  if(P.discover.length)h+=`<div class="nsec">À faire découvrir</div><p class="hint">Les coups de cœur de l'un que l'autre n'a pas dans sa liste.</p>`+P.discover.slice(0,12).map(x=>dRow(reg(x.it),`${esc(x.fan)} a adoré <span class="stars">${stars(x.it.note)}</span> · pas dans la liste de ${esc(x.to)}`,`<button type="button" data-dadd="${esc(x.it.id)}" data-to="${esc(x.to)}">+ À ${W(x.it)} pour ${esc(x.to)}</button>`)).join('');
+  $('#dlist').innerHTML=h;
+  $('#dpick').classList.toggle('hide',!(P.both.length+P.loveWant.length));
+}
+/* ajoute un titre dans la liste de l'autre profil (ou la sienne) avec le statut « à voir / à lire » */
+function addTo(p,src){
+  const it=clean({id:uid(),type:src.type,titre:src.titre,auteur:src.auteur||'',annee:src.annee||'',statut:'avoir',note:0,poster:src.poster,ext:src.ext,inf:src.inf,iTried:src.inf?1:null,tomes:src.tomes,chapitres:src.chapitres,episodes:src.episodes,nbSaisons:src.nbSaisons,cree:Date.now(),maj:Date.now()});
+  if(p===profil){put(it);return true}
+  const l=listOf(p);if(l.some(x=>x.statut!=='ignore'&&wkey(x.type,x.titre)===wkey(it.type,it.titre)))return true;
+  if(!ls.set(pkp(p,'dejavu-items'),[...l,{...it,sy:Date.now()}]))return false;syncSoon();return true;
+}
+$('#dlist').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.dw){const it=dCache[b.dataset.dw],el=document.getElementById('dw-'+b.dataset.dw);if(!it||!el)return;if(el.innerHTML){el.innerHTML='';return}fillWhere(el,it.ext,it.type);return}
+  if(b.dataset.dadd){const it=dCache[b.dataset.dadd];if(!it)return;if(addTo(b.dataset.to,it)){toast(`« ${it.titre} » ajouté à la liste de ${b.dataset.to}.`);paintDuo()}else toast('Impossible d\'enregistrer : la mémoire du navigateur est pleine.')}
+});
+$('#dpick').addEventListener('click',()=>{
+  const P=pairs(),pool=[...P.both.map(x=>x.a),...P.loveWant.map(x=>x.it)].filter(i=>i.id!==dPicked);
+  if(!pool.length)return;const it=pool[Math.floor(Math.random()*pool.length)];dPicked=it.id;paintDuo();
+  const row=document.querySelector(`[data-row="${CSS.escape(it.id)}"]`);if(row){row.scrollIntoView({behavior:'smooth',block:'center'});const el=document.getElementById('dw-'+it.id);if(el&&!el.innerHTML&&it.ext)fillWhere(el,it.ext,it.type)}
+  toast(`Ce soir : ${it.titre}`);
+});
+$('#dopen').addEventListener('click',()=>{dPicked='';paintDuo();$('#ovd').classList.add('on')});
+
 /* ---------- synchro entre appareils (Gist GitHub secret) ---------- */
 const GH='https://api.github.com',SF=p=>'dejavu-'+p+'.json',RF='dejavu-reglages.json';
 const stok=()=>ls.get('dv-sync-tok','');
