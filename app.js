@@ -76,6 +76,8 @@ async function anilist(query,variables){
 /* note du public sur 10 : TMDB l'est déjà, AniList est sur 100 ; rien si trop peu de votes */
 const tmVote=m=>m&&m.vote_count>=5&&m.vote_average?Math.round(m.vote_average*10)/10:null;
 const aniVote=m=>m&&m.averageScore?m.averageScore/10:null;
+/* animé japonais sur TMDB (genre Animation + japonais) : on le laisse à l'onglet Animés (AniList) */
+const tmAnime=m=>(m.genre_ids||[]).includes(16)&&(m.original_language==='ja'||(m.origin_country||[]).includes('JP'));
 const fromTmdb=(m,kind)=>({vote:tmVote(m),type:kind==='tv'?'serie':'film',titre:kind==='tv'?m.name:m.title,annee:String((kind==='tv'?m.first_air_date:m.release_date)||'').slice(0,4),poster:m.poster_path?TIMG+m.poster_path:'',ext:{src:'tmdb',kind,id:m.id}});
 const ANFIELDS='id title{romaji english} coverImage{large} averageScore episodes status startDate{year} studios(isMain:true){nodes{name}}';
 const fromAniA=m=>({vote:aniVote(m),type:'anime',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.studios&&m.studios.nodes||[]).map(n=>n.name).slice(0,2).join(', '),poster:m.coverImage&&m.coverImage.large||'',episodes:m.episodes||null,ext:{src:'anilist',id:m.id}});
@@ -397,13 +399,15 @@ fillPosters();
 /* ---------- suggestions ---------- */
 let sType='tout',sStep='ask',sCur=null,sTmp={},sLast=null;
 let extra=ls.get('dv-extra',[]);if(!Array.isArray(extra))extra=[];
+/* anciennes idées de séries venues de TMDB : on ne sait pas si ce sont des animés, on les retire (elles reviendront triées) */
+if(!ls.get('dv-extra-v2',0)){extra=extra.filter(x=>!(x.type==='serie'&&x.ext&&x.ext.src==='tmdb'));ls.set('dv-extra',extra);ls.set('dv-extra-v2',1)}
 let skipped=new Set(ls.get(pk('dv-skip'),[]));
 const saveSkip=()=>{ls.set(pk('dv-skip'),[...skipped]);syncSoon()};
 const seed=SUGG.map((a,i)=>({type:wtype(a[0],a[1]),titre:a[1].replace(/\s*\(anime\)\s*$/i,''),annee:a[2],auteur:a[3],tomes:a[4]||null,r:((i*2654435761)>>>0)%1000})).sort((a,b)=>a.r-b.r);
 /* tout ce qui est déjà répondu (liste + titres passés), par titre et par identifiant TMDB/AniList */
 function taken(){
   const t=new Set();
-  for(const i of items){t.add(wkey(i.type,i.titre));const e=xid(i.ext);if(e)t.add(e)}
+  for(const i of items){t.add(wkey(i.type,i.titre));if(i.type==='serie')t.add(wkey('anime',i.titre));const e=xid(i.ext);if(e)t.add(e)}
   for(const k of skipped){const j=k.indexOf('|');if(j<0){t.add(k);continue}const ty=k.slice(0,j),ti=k.slice(j+1);t.add(wkey(ty,ti));if(ty==='serie')t.add(wkey('anime',ti))}
   return t;
 }
@@ -503,13 +507,13 @@ $('#smore').addEventListener('click',async()=>{
   const liked=items.filter(i=>(i.note>=4||i.statut==='interesse')&&i.ext&&(i.ext.src==='tmdb'||i.ext.src==='anilist')&&want(i.type)).sort(()=>Math.random()-.5).slice(0,5);
   try{
     for(const it of liked){
-      if(it.ext.src==='tmdb'&&tmdbKey()){const k=it.ext.kind==='tv'?'tv':'movie';const d=await tmdb(`/${k}/${it.ext.id}/recommendations`);found.push(...d.results.slice(0,10).map(m=>fromTmdb(m,k)))}
+      if(it.ext.src==='tmdb'&&tmdbKey()){const k=it.ext.kind==='tv'?'tv':'movie';const d=await tmdb(`/${k}/${it.ext.id}/recommendations`);found.push(...d.results.slice(0,10).filter(m=>k!=='tv'||!tmAnime(m)).map(m=>fromTmdb(m,k)))}
       if(it.ext.src==='anilist'){const d=await anilist(`query($id:Int){Media(id:$id){recommendations(perPage:10,sort:RATING_DESC){nodes{mediaRecommendation{${AFIELDS} type}}}}}`,{id:it.ext.id});
         const an=it.type==='anime';found.push(...d.Media.recommendations.nodes.map(n=>n.mediaRecommendation).filter(m=>m&&m.type===(an?'ANIME':'MANGA')).map(an?fromAniA:fromAniAny).filter(x=>want(x.type)))}
     }
     if(found.length<10){
       if(want('film')&&tmdbKey()){page.film++;const d=await tmdb('/movie/top_rated',{page:page.film,region:'FR'});found.push(...d.results.map(m=>fromTmdb(m,'movie')))}
-      if(want('serie')&&tmdbKey()){page.serie++;const d=await tmdb('/tv/top_rated',{page:page.serie});found.push(...d.results.map(m=>fromTmdb(m,'tv')))}
+      if(want('serie')&&tmdbKey()){page.serie++;const d=await tmdb('/tv/top_rated',{page:page.serie});found.push(...d.results.filter(m=>!tmAnime(m)).map(m=>fromTmdb(m,'tv')))}
       if(want('anime')){page.anime=(page.anime||0)+1;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:ANIME,sort:POPULARITY_DESC){${ANFIELDS}}}}`,{p:page.anime});found.push(...d.Page.media.map(fromAniA))}
       if(want('manga')){page.manga++;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:MANGA,countryOfOrigin:JP,sort:POPULARITY_DESC){${AFIELDS}}}}`,{p:page.manga});found.push(...d.Page.media.map(fromAni))}
       if(want('webtoon')){page.webtoon=(page.webtoon||0)+1;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:MANGA,countryOfOrigin:KR,sort:POPULARITY_DESC){${AFIELDS}}}}`,{p:page.webtoon});found.push(...d.Page.media.map(fromAniW))}
