@@ -9,4 +9,3 @@ Site : https://rxexq.github.io/dejavu
   Ce site utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB.
 - Mes stats (bouton en haut) : temps passé, tomes et chapitres lus, genres préférés, bilan de l'année.
 - À deux : titres que MLO et PPI veulent voir tous les deux, idées de soirées, tirage au sort.
-- Où regarder : plateformes de streaming en France (TMDB, données JustWatch) et sites officiels (AniList).

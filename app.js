@@ -113,45 +113,7 @@ async function best(type,titre,annee){
   pcache[k]=res;ls.set('dv-pc',pcache);return res;
 }
 
-/* ---------- où regarder / où lire ---------- */
-/* films et séries : plateformes en France (TMDB, données JustWatch) ; animés, mangas, webtoons : liens officiels AniList */
-let wpc=ls.get('dv-wp',{});if(!wpc||typeof wpc!=='object')wpc={};
-const WPK={flatrate:'abo',free:'gratuit',ads:'gratuit',rent:'loc',buy:'achat'};
-const safeUrl=u=>typeof u==='string'&&/^https:\/\/[^\s"'<>]+$/.test(u)?u:'';
-async function whereInfo(ext){
-  const k=xid(ext);if(!k)return null;const c=wpc[k];if(c&&Date.now()-c.t<864e5)return c;
-  let r=null;
-  if(ext.src==='tmdb'){if(!tmdbKey())return null;const d=await tmdb(`/${ext.kind==='tv'?'tv':'movie'}/${ext.id}/watch/providers`);const fr=d.results&&d.results.FR||{};
-    const l=[],seen=new Set();for(const[f,kk]of Object.entries(WPK))for(const x of fr[f]||[]){const id=kk+x.provider_id;if(seen.has(id))continue;seen.add(id);l.push({n:x.provider_name,logo:x.logo_path?'https://image.tmdb.org/t/p/w92'+x.logo_path:'',k:kk,o:x.display_priority||99})}
-    l.sort((a,b)=>a.o-b.o);r={t:Date.now(),src:'tmdb',link:safeUrl(fr.link),l:l.map(({o,...x})=>x)};}
-  else if(ext.src==='anilist'){const d=await anilist('query($id:Int){Media(id:$id){externalLinks{site url type language}}}',{id:ext.id});
-    const L=((d.Media&&d.Media.externalLinks)||[]).filter(x=>x.type==='STREAMING'&&safeUrl(x.url));
-    const rank=x=>x.language==='French'?0:!x.language?1:x.language==='English'?2:3;const seen=new Set();
-    r={t:Date.now(),src:'anilist',l:L.sort((a,b)=>rank(a)-rank(b)).filter(x=>!seen.has(x.site)&&seen.add(x.site)).slice(0,8).map(x=>({n:x.site,url:x.url,lg:x.language||''}))};}
-  if(!r)return null;
-  wpc[k]=r;const ks=Object.keys(wpc);if(ks.length>300)for(const o of ks.sort((a,b)=>wpc[a].t-wpc[b].t).slice(0,ks.length-300))delete wpc[o];
-  ls.set('dv-wp',wpc);return r;
-}
-const LG={French:'VF',English:'anglais',Japanese:'japonais',Korean:'coréen',Chinese:'chinois',Spanish:'espagnol',German:'allemand',Italian:'italien',Portuguese:'portugais'};
-function whereHtml(r,type){
-  const read=READ(type);
-  if(!r)return '';
-  if(!r.l.length)return `<div class="wh"><b>${read?'Où lire':'Où regarder'}</b><p class="hint">${r.src==='tmdb'?'Pas disponible en streaming en France pour le moment (ni location ni achat connus).':'Aucun site officiel connu.'}</p></div>`;
-  if(r.src==='tmdb'){
-    const grp=[['abo','Inclus dans l\'abonnement'],['gratuit','Gratuit'],['loc','À louer'],['achat','À acheter']];
-    return `<div class="wh"><b>Où regarder en France</b>${grp.map(([k,l])=>{const x=r.l.filter(y=>y.k===k);return x.length?`<div class="whg"><small>${l}</small><div class="whl">${x.map(y=>{const im=safeImg(y.logo);return `<span class="wp" title="${esc(y.n)}">${im?`<img src="${esc(im)}" alt="" loading="lazy">`:''}${esc(y.n)}</span>`}).join('')}</div></div>`:''}).join('')}<small class="hint">Source : JustWatch, via TMDB${r.link?` · <a href="${esc(r.link)}" target="_blank" rel="noopener">voir les offres</a>`:''}</small></div>`;
-  }
-  return `<div class="wh"><b>${read?'Où lire (sites officiels)':'Où regarder (sites officiels)'}</b><div class="whl">${r.l.map(y=>`<a class="wp" href="${esc(y.url)}" target="_blank" rel="noopener">${esc(y.n)}${y.lg&&LG[y.lg]?` <small>${esc(LG[y.lg])}</small>`:''}</a>`).join('')}</div><small class="hint">Source : AniList</small></div>`;
-}
-/* remplit un emplacement ; tok évite d'afficher la réponse d'un titre qu'on a déjà quitté */
-async function fillWhere(el,ext,type){
-  const k=xid(ext);el.dataset.k=k;el.innerHTML='';
-  if(!k||type==='livre'||type==='spectacle'||(ext.src==='tmdb'&&!tmdbKey()))return;
-  if(ext.src!=='tmdb'&&ext.src!=='anilist')return;
-  const c=wpc[k];if(c)el.innerHTML=whereHtml(c,type);
-  try{const r=await whereInfo(ext);if(el.dataset.k===k)el.innerHTML=whereHtml(r,type)}catch(e){}
-}
-
+try{localStorage.removeItem('dv-wp')}catch(e){}
 /* ---------- liste ---------- */
 let fType='tout',fStat='tous',q='',tri='recent',fGenre='',fNote='';
 /* genres : ceux trouvés sur TMDB / AniList, ou le genre choisi pour un spectacle */
@@ -295,11 +257,11 @@ $('#ftit').addEventListener('input',()=>{
 });
 $('#fres').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;const r=(window._res||[])[+b.dataset.ix];if(!r)return;
-  pick=r;fillWhere($('#fwhere'),r.ext,r.type);$('#ftit').value=r.titre;$('#fan').value=r.annee||'';if(r.auteur)$('#faut').value=r.auteur;if(r.tomes)$('#ftot').value=r.tomes;if(r.chapitres)$('#fcht').value=r.chapitres;if(r.episodes)$('#faet').value=r.episodes;
+  pick=r;$('#ftit').value=r.titre;$('#fan').value=r.annee||'';if(r.auteur)$('#faut').value=r.auteur;if(r.tomes)$('#ftot').value=r.tomes;if(r.chapitres)$('#fcht').value=r.chapitres;if(r.episodes)$('#faet').value=r.episodes;
   $('#fres').innerHTML='';dupCheck();
   const d=await details(r);if(pick!==r)return;Object.assign(pick,d);if(d.auteur&&!$('#faut').value)$('#faut').value=d.auteur;
 });
-$('#ftype').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cur.type=b.dataset.v;pick=null;$('#fres').innerHTML='';fillWhere($('#fwhere'),null,cur.type);paintForm();$('#ftit').dispatchEvent(new Event('input'))}});
+$('#ftype').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cur.type=b.dataset.v;pick=null;$('#fres').innerHTML='';paintForm();$('#ftit').dispatchEvent(new Event('input'))}});
 function openForm(it){
   ed=it||null;pick=null;
   cur=it?{...it}:{type:fType==='tout'?'film':fType,statut:'fait',note:0};
@@ -308,7 +270,6 @@ function openForm(it){
   $('#fsa').value=cur.saison||'';$('#fepi').value=cur.episode??'';$('#fto').value=cur.tome??'';$('#ftot').value=cur.tomes||'';$('#fae').value=cur.type==='anime'?(cur.episode??''):'';$('#faet').value=cur.episodes||'';$('#fch').value=cur.chapitre??'';$('#fcht').value=cur.chapitres||'';$('#flieu').value=cur.lieu||'';
   $('#fdate').value=it?(cur.date||''):today();$('#fcm').value=cur.commentaire||'';$('#fres').innerHTML='';
   $('#ferr').textContent='';$('#fdel').classList.toggle('hide',!it);
-  fillWhere($('#fwhere'),cur.ext,cur.type);
   setRate(cur.note||0);paintForm();
   $('#ov').classList.add('on');setTimeout(()=>{if(!it)$('#ftit').focus()},60);
 }
@@ -438,8 +399,7 @@ function sRender(){
   const post=`<div class="post${img?' has':''}" aria-hidden="true" style="background:linear-gradient(160deg,hsl(${hu} 70% 50%),hsl(${(hu+50)%360} 65% 28%))">${img?`<img src="${esc(img)}" alt="">`:''}${ICON[t]}${emo?`<span class="em">${esc(emo)}</span>`:''}<b>${esc(c.titre)}</b><i>${esc(c.annee||'')}</i></div>`;
   const vo=voteFor(c),vs=(extOf(c)||{}).src;
   const vhtml=vo&&(vs==='tmdb'||vs==='anilist')?`<div class="svote" title="Note moyenne du public sur ${vs==='tmdb'?'TMDB':'AniList'}">★ ${esc(vo.toFixed(1).replace('.',','))}<small>/10 · ${vs==='tmdb'?'TMDB':'AniList'}</small></div>`:'';
-  $('#scard').innerHTML=`<div class="scard"><div class="shead ${esc(t)}">${ICON[t]}${esc(TNAME[t])}</div><div class="sbody">${post}<p class="stit">${esc(c.titre)}</p><div class="smeta">${meta}</div>${vhtml}<div id="swhere"></div>${qq}</div></div>${undo}`;
-  const ex=extOf(c);if(ex)fillWhere($('#swhere'),ex,t);
+  $('#scard').innerHTML=`<div class="scard"><div class="shead ${esc(t)}">${ICON[t]}${esc(TNAME[t])}</div><div class="sbody">${post}<p class="stit">${esc(c.titre)}</p><div class="smeta">${meta}</div>${vhtml}${qq}</div></div>${undo}`;
 }
 function sSave(statut,note){
   const c=sCur,pc=pcache[key(c.type,c.titre)+'|'+(c.annee||'')]||{};
@@ -667,8 +627,7 @@ function pairs(){
 const stars=n=>n?'★'.repeat(n):'';
 const progTxt=i=>i.type==='serie'?`S${i.saison||1}E${i.episode||0}`:`épisode ${i.episode||0}`;
 function dRow(it,line,extra){
-  const id=esc(it.id),k=xid(it.ext),canW=k&&(it.ext.src==='tmdb'||it.ext.src==='anilist')&&it.type!=='livre';
-  return `<div class="dv${dPicked===it.id?' pick':''}" data-row="${id}"><div class="nv">${nvThumb(it)}<div><b>${esc(it.titre)}</b><small>${line}</small></div>${extra||(canW?`<button type="button" data-dw="${id}">Où ${READ(it.type)?'lire':'regarder'}</button>`:'<span></span>')}</div><div class="dwh" id="dw-${id}"></div></div>`;
+  return `<div class="dv${dPicked===it.id?' pick':''}" data-row="${esc(it.id)}"><div class="nv">${nvThumb(it)}<div><b>${esc(it.titre)}</b><small>${line}</small></div>${extra||'<span></span>'}</div></div>`;
 }
 let dCache={};
 function paintDuo(){
@@ -694,13 +653,12 @@ function addTo(p,src){
 }
 $('#dlist').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.dw){const it=dCache[b.dataset.dw],el=document.getElementById('dw-'+b.dataset.dw);if(!it||!el)return;if(el.innerHTML){el.innerHTML='';return}fillWhere(el,it.ext,it.type);return}
   if(b.dataset.dadd){const it=dCache[b.dataset.dadd];if(!it)return;if(addTo(b.dataset.to,it)){toast(`« ${it.titre} » ajouté à la liste de ${b.dataset.to}.`);paintDuo()}else toast('Impossible d\'enregistrer : la mémoire du navigateur est pleine.')}
 });
 $('#dpick').addEventListener('click',()=>{
   const P=pairs(),pool=[...P.both.map(x=>x.a),...P.loveWant.map(x=>x.it)].filter(i=>i.id!==dPicked);
   if(!pool.length)return;const it=pool[Math.floor(Math.random()*pool.length)];dPicked=it.id;paintDuo();
-  const row=document.querySelector(`[data-row="${CSS.escape(it.id)}"]`);if(row){row.scrollIntoView({behavior:'smooth',block:'center'});const el=document.getElementById('dw-'+it.id);if(el&&!el.innerHTML&&it.ext)fillWhere(el,it.ext,it.type)}
+  const row=document.querySelector(`[data-row="${CSS.escape(it.id)}"]`);if(row){row.scrollIntoView({behavior:'smooth',block:'center'})}
   toast(`Ce soir : ${it.titre}`);
 });
 $('#dopen').addEventListener('click',()=>{dPicked='';paintDuo();$('#ovd').classList.add('on')});
