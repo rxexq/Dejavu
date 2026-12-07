@@ -86,6 +86,7 @@ function view(){
 }
 let shown=60;
 function render(){
+  paintNew();
   const c=t=>items.filter(i=>i.type===t&&i.statut==='fait').length;
   $('#stats').innerHTML=`<span class="stat"><b>${c('film')}</b>films</span><span class="stat"><b>${c('serie')}</b>séries</span><span class="stat"><b>${c('livre')}</b>livres</span><span class="stat"><b>${c('manga')}</b>mangas</span>`;
   const v=view();
@@ -116,7 +117,7 @@ async function fillPosters(){
     const i=items.findIndex(x=>x.id===it.id);items[i]=upd;persist();render();
     await new Promise(r=>setTimeout(r,350));
   }
-  filling=false;
+  filling=false;checkNew(false);
 }
 
 /* ---------- toast ---------- */
@@ -187,7 +188,9 @@ $('#form').addEventListener('submit',e=>{
   if(pick){data.poster=pick.poster||data.poster;data.ext=pick.ext;if(pick.nbSaisons)data.nbSaisons=pick.nbSaisons}
   else if(ed&&(ed.titre!==titre||ed.type!==t)){delete data.poster;delete data.ext;delete data.pTried}
   if(serie&&cur.statut==='encours'){data.saison=data.saison||1;data.episode=data.episode??0}
-  put(data);close();toast(ed?'Modifié.':'Ajouté à ta liste.');fillPosters();
+  put(data);close();toast(ed?'Modifié.':'Ajouté à ta liste.');if(ls.get(pk('dv-nvvu'),'')==='')ls.set(pk('dv-nvvu'),today());
+checkNew(false,true);
+fillPosters();
 });
 $('#fdel').addEventListener('click',()=>{if(!ed)return;const keep={...ed};del(ed.id);close();toast('« '+keep.titre+' » supprimé.',()=>put(keep))});
 
@@ -215,7 +218,9 @@ $('#bform').addEventListener('submit',e=>{
     if(!titre||have.has(norm(titre))){skip++;continue}
     items.push(clean({id:uid(),type:bT,titre,annee:m?m[2]:'',statut:bS,note:0,cree:Date.now(),maj:Date.now()}));have.add(norm(titre));n++}
   persist();render();$('#btxt').value='';close();
-  toast(`${n} titre${n>1?'s':''} ajouté${n>1?'s':''}${skip?`, ${skip} déjà présent${skip>1?'s':''}`:''}. Je cherche les affiches.`);fillPosters();
+  toast(`${n} titre${n>1?'s':''} ajouté${n>1?'s':''}${skip?`, ${skip} déjà présent${skip>1?'s':''}`:''}. Je cherche les affiches.`);if(ls.get(pk('dv-nvvu'),'')==='')ls.set(pk('dv-nvvu'),today());
+checkNew(false,true);
+fillPosters();
 });
 
 /* ---------- suggestions ---------- */
@@ -311,6 +316,109 @@ $('#smore').addEventListener('click',async()=>{
   btn.disabled=false;btn.textContent='Plus de suggestions selon mes goûts';
 });
 
+/* ---------- nouveautés : nouveaux épisodes et prochaines sorties ---------- */
+/* séries suivies = en cours ou vues, trouvées sur TMDB ; mangas = en cours ou lus, trouvés sur AniList */
+const dayOf=ts=>{if(!ts)return'';const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const tvOf=i=>i.type==='serie'&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='tmdb'&&i.ext.kind==='tv'&&i.ext.id;
+const mgOf=i=>i.type==='manga'&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='anilist'&&i.ext.id;
+const FRESH=6*3600e3;
+let tvc=ls.get('dv-tv',{}),mgc=ls.get('dv-mg',{});
+if(!tvc||typeof tvc!=='object')tvc={};if(!mgc||typeof mgc!=='object')mgc={};
+async function tvInfo(id,force){
+  const c=tvc[id];if(c&&!force&&Date.now()-c.t<FRESH)return c;
+  const d=await tmdb('/tv/'+id);
+  const ep=e=>e&&e.season_number>0?{s:e.season_number,e:e.episode_number,d:e.air_date||''}:null;
+  const r={t:Date.now(),last:ep(d.last_episode_to_air),next:ep(d.next_episode_to_air),seasons:(d.seasons||[]).filter(x=>x.season_number>0).map(x=>[x.season_number,x.episode_count||0]),up:[]};
+  if(r.next){try{const sd=await tmdb(`/tv/${id}/season/${r.next.s}`);r.up=(sd.episodes||[]).filter(e=>e.air_date&&e.air_date>=today()).map(e=>({s:e.season_number,e:e.episode_number,d:e.air_date}))}catch(e){}}
+  if(!r.up.length&&r.next&&r.next.d)r.up=[r.next];
+  tvc[id]=r;ls.set('dv-tv',tvc);return r;
+}
+/* nombre d'épisodes sortis après celui où j'en suis */
+function behind(it,c){
+  const L=c.last;if(!L)return 0;
+  const sa=it.saison||1,ep=it.episode||0;
+  if(L.s<sa||(L.s===sa&&L.e<=ep))return 0;
+  if(L.s===sa)return L.e-ep;
+  const cnt=s=>(c.seasons.find(x=>x[0]===s)||[0,0])[1];
+  let n=Math.max(0,cnt(sa)-ep);for(let s=sa+1;s<L.s;s++)n+=cnt(s);
+  return n+L.e;
+}
+function computeNew(){
+  const rows=[],up=[],lv=ls.get(pk('dv-nvvu'),'');let suivis=0;
+  for(const it of items){
+    if(tvOf(it)){suivis++;const c=tvc[it.ext.id];if(!c)continue;
+      if(it.statut==='encours'){const n=behind(it,c);if(n>0)rows.push({it,c,n,fresh:!!lv&&c.last.d>lv})}
+      else if(c.last&&c.last.d){const seen=[it.date||dayOf(it.maj||it.cree),it.nvOk||''].sort().pop();if(seen&&c.last.d>seen)rows.push({it,c,n:-1,fresh:!!lv&&c.last.d>lv})}
+      const all=(c.up||[]).filter(e=>e.d>=today());if(all.length)up.push({it,all});
+    }else if(mgOf(it)){suivis++;const m=mgc[it.ext.id];if(m&&m.v&&m.v>Math.max(it.tomes||0,it.tome||0))rows.push({it,m,n:-2,fresh:false})}
+  }
+  up.sort((a,b)=>a.all[0].d.localeCompare(b.all[0].d));
+  rows.sort((a,b)=>(b.fresh-a.fresh)||((b.c&&b.c.last.d)||'').localeCompare((a.c&&a.c.last.d)||''));
+  return {rows,up,suivis};
+}
+let nv={rows:[],up:[],suivis:0},nvBusy=false;
+function paintNew(){
+  nv=computeNew();
+  const b=$('#nbadge');b.textContent=nv.rows.length;b.classList.toggle('hide',!nv.rows.length);
+  $('#nopen').setAttribute('aria-label','Nouveautés'+(nv.rows.length?', '+nv.rows.length+' à voir':''));
+  if($('#ovn').classList.contains('on'))paintNewList();
+}
+async function checkNew(force,announce){
+  if(nvBusy)return;nvBusy=true;$('#nerr').textContent='';
+  const ids=[...new Set(items.filter(tvOf).map(i=>i.ext.id))];let fail=0;
+  if(ids.length&&tmdbKey())for(const id of ids){try{await tvInfo(id,force)}catch(e){fail++}}
+  const mids=[...new Set(items.filter(mgOf).map(i=>i.ext.id))].filter(id=>force||!mgc[id]||Date.now()-mgc[id].t>FRESH);
+  for(let k=0;k<mids.length;k+=50){try{const d=await anilist(`query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:MANGA){id volumes status}}}`,{ids:mids.slice(k,k+50)});
+    for(const m of d.Page.media)mgc[m.id]={t:Date.now(),v:m.volumes||0,st:m.status||''};ls.set('dv-mg',mgc)}catch(e){fail++}}
+  nvBusy=false;paintNew();
+  if(fail&&force)$('#nerr').textContent='Je n\'ai pas pu tout vérifier. Vérifie ta connexion et réessaie.';
+  if(announce){const f=nv.rows.filter(r=>r.fresh);
+    if(f.length===1){const r=f[0];toast(`Nouvel épisode : ${r.it.titre} S${r.c.last.s}E${r.c.last.e}`)}
+    else if(f.length>1)toast(`${f.length} séries ont de nouveaux épisodes. Ouvre « Nouveautés ».`)}
+}
+const relDay=d=>{const[y,m,j]=d.split('-').map(Number);const n=Math.round((new Date(y,m-1,j)-new Date(new Date().toDateString()))/864e5);return n===0?'aujourd\'hui':n===1?'demain':n>1&&n<7?'dans '+n+' jours':''};
+const sxe=e=>`S${e.s}E${e.e}`;
+function nvThumb(it){const img=safeImg(it.poster);return `<span class="th">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:ICON[it.type]}</span>`}
+function paintNewList(){
+  const {rows,up,suivis}=nv;let h='';
+  $('#nsub').textContent=suivis?`Je surveille ${suivis} titre${suivis>1?'s':''} : les séries et mangas que tu as en cours ou déjà vus.`:'Mets une série « En cours » ou « Vue » et je te dirai quand de nouveaux épisodes sortent.';
+  if(!tmdbKey())h+='<p class="hint">Ajoute ta clé TMDB dans les réglages pour suivre les sorties des séries.</p>';
+  h+='<div class="nsec">À voir</div>';
+  h+=rows.length?rows.map(r=>{const it=r.it,id=esc(it.id);let txt,act;
+    if(r.n>0){txt=`${r.n} épisode${r.n>1?'s':''} à voir · dernier sorti : ${sxe(r.c.last)}, ${fmtDate(r.c.last.d)}`;act=`<button data-nep="${id}">+1 épisode</button>`}
+    else if(r.n===-1){txt=`Nouveaux épisodes depuis que tu l'as vue · ${sxe(r.c.last)}, ${fmtDate(r.c.last.d)}`;act=`<button data-nre="${id}">Reprendre</button>`}
+    else{txt=`Tome ${r.m.v} paru (selon AniList, date japonaise)`;act=`<button data-nok="${id}">Noté</button>`}
+    return `<div class="nv">${nvThumb(it)}<div><b>${esc(it.titre)}</b><small>${r.fresh?'<span class="new">Nouveau · </span>':''}${esc(txt)}</small></div>${act}</div>`}).join(''):'<p class="hint">Rien de nouveau pour le moment.</p>';
+  if(up.length){h+='<div class="nsec">Prochaines sorties</div>'+up.map(({it,all})=>{const e=all[0],rd=relDay(e.d);
+    return `<div class="nv">${nvThumb(it)}<div><b>${esc(it.titre)}</b><small>${esc(sxe(e))} · ${esc(fmtDate(e.d))}${rd?' · '+esc(rd):''}${all.length>1?` · puis ${all.length-1} autre${all.length>2?'s':''}`:''}</small></div><span></span></div>`}).join('')}
+  $('#nlist').innerHTML=h;$('#nics').classList.toggle('hide',!up.length);
+}
+$('#nopen').addEventListener('click',()=>{paintNewList();$('#ovn').classList.add('on');ls.set(pk('dv-nvvu'),today());checkNew(false)});
+$('#nrefresh').addEventListener('click',async()=>{const b=$('#nrefresh');b.disabled=true;b.textContent='Je vérifie…';await checkNew(true);b.disabled=false;b.textContent='Vérifier maintenant'});
+$('#nlist').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const it=items.find(i=>i.id===(b.dataset.nep||b.dataset.nre||b.dataset.nok));if(!it)return;
+  if(b.dataset.nep){const c=tvc[it.ext.id],sa=it.saison||1,cnt=(c&&c.seasons.find(x=>x[0]===sa)||[0,0])[1];
+    const nx=cnt&&(it.episode||0)>=cnt?{saison:sa+1,episode:1}:{episode:(it.episode||0)+1};put({...it,...nx,maj:Date.now()});toast(`${it.titre} : S${nx.saison||sa}E${nx.episode} vu.`);return}
+  if(b.dataset.nre){const c=tvc[it.ext.id];put({...it,statut:'encours',saison:c.last.s,episode:0,maj:Date.now()});toast(`${it.titre} est en cours, saison ${c.last.s}. Corrige l'épisode si besoin.`);return}
+  const m=mgc[it.ext.id];if(m)put({...it,tomes:m.v,...(it.statut==='fait'?{statut:'encours'}:{}),maj:Date.now()});
+});
+/* fichier agenda (.ics) : un événement par épisode à venir, avec un rappel à 9 h */
+$('#nical').addEventListener('click',()=>{
+  const ie=s=>String(s).replace(/[\;,]/g,m=>'\\'+m).replace(/\r?\n/g,'\\n');
+  const fold=l=>{const o=[];let s=l;while(s.length>70){o.push(s.slice(0,70));s=' '+s.slice(70)}o.push(s);return o.join('\r\n')};
+  const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Deja vu//FR','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Déjà vu · sorties'];let n=0;
+  for(const {it,all} of nv.up)for(const e of all){
+    const[y,m,j]=e.d.split('-').map(Number);const d2=new Date(y,m-1,j+1);
+    const end=d2.getFullYear()+String(d2.getMonth()+1).padStart(2,'0')+String(d2.getDate()).padStart(2,'0');
+    const t=`${it.titre} · ${sxe(e)}`;
+    L.push('BEGIN:VEVENT',`UID:dejavu-tv${it.ext.id}-s${e.s}e${e.e}@dejavu`,`DTSTAMP:${stamp}`,`DTSTART;VALUE=DATE:${e.d.replace(/-/g,'')}`,`DTEND;VALUE=DATE:${end}`,
+      `SUMMARY:${ie(t+' sort aujourd\'hui')}`,'TRANSP:TRANSPARENT','BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${ie('Nouvel épisode : '+t)}`,'TRIGGER:PT9H','END:VALARM','END:VEVENT');n++}
+  L.push('END:VCALENDAR');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([L.map(fold).join('\r\n')+'\r\n'],{type:'text/calendar'}));a.download='dejavu-sorties.ics';document.body.appendChild(a);a.click();a.remove();
+  toast(`${n} sortie${n>1?'s':''} dans le fichier agenda. Ouvre-le pour les ajouter.`);
+});
+
 /* ---------- réglages ---------- */
 function paintSettings(){
   $('#gtm').textContent=tmdbKey()?'La clé est en place : les affiches des films et séries s\'affichent.':'Sans clé TMDB, les films et séries n\'ont pas d\'affiche. Colle ici ta clé « API Key ».';
@@ -349,11 +457,13 @@ $('#profil').addEventListener('click',e=>{const b=e.target.closest('button');if(
   profil=b.dataset.p;ls.set('dv-profil',profil);
   items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];
   skipped=new Set(ls.get(pk('dv-skip'),[]));sLast=null;sStep='ask';
-  q='';$('#q').value='';shown=60;paintProfil();render();fillPosters();toast('Liste de '+profil+'.')});
+  q='';$('#q').value='';shown=60;paintProfil();render();fillPosters();checkNew(false);toast('Liste de '+profil+'.')});
 paintProfil();
 
 render();
 if(profil==='MLO'&&ls.get('dejavu-items',null)===null){fetch('depart.json').then(r=>r.ok?r.json():null).then(d=>{if(!d||!Array.isArray(d.items)||profil!=='MLO'||items.length)return;items=d.items.filter(x=>x&&x.titre&&TNAME[x.type]);persist();render();fillPosters()}).catch(()=>{})}
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+if(ls.get(pk('dv-nvvu'),'')==='')ls.set(pk('dv-nvvu'),today());
+checkNew(false,true);
 fillPosters();
 }

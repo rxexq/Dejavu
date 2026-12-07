@@ -31,7 +31,10 @@
     </div>
   </div>
   <div class="stats" id="stats"></div>
-  <button class="sbtn" id="sopen">Suggestions <small>réponds, je note pour toi</small></button>
+  <div class="hbtns">
+    <button class="sbtn" id="sopen">Suggestions <small>réponds, je note pour toi</small></button>
+    <button class="sbtn nvb" id="nopen" aria-label="Nouveautés">Nouveautés<span class="badge hide" id="nbadge"></span></button>
+  </div>
 </div></header>
 <main class="wrap">
   <div class="tabs" role="group" aria-label="Type">
@@ -138,6 +141,21 @@
     <div class="hint" id="sfoot" style="text-align:center"></div>
     <button type="button" class="iab" id="smore">Plus de suggestions selon mes goûts</button>
     <div class="warn" id="serr"></div>
+  </div>
+</div>
+
+<div class="ov" id="ovn">
+  <div class="sheet f">
+    <h2>Nouveautés<button type="button" class="x" data-close aria-label="Fermer">×</button></h2>
+    <p class="hint" id="nsub">Les nouveaux épisodes des séries que tu suis, et les prochaines dates de sortie.</p>
+    <div id="nlist"></div>
+    <div class="box" id="nics">
+      <b>Être prévenu sur ton téléphone</b>
+      <p>Ajoute les prochaines sorties à ton agenda : un rappel arrive le jour de chaque épisode, à 9 h. Refais-le de temps en temps pour récupérer les nouvelles dates.</p>
+      <button type="button" class="btn sec" id="nical">Ajouter les sorties à mon agenda</button>
+    </div>
+    <button type="button" class="iab" id="nrefresh">Vérifier maintenant</button>
+    <div class="warn" id="nerr"></div>
   </div>
 </div>
 
