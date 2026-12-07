@@ -24,6 +24,11 @@ const sLabel=(s,t)=>({fait:READ(t)?'Lu':(t==='serie'?'Vue':'Vu'),encours:'En cou
 const fmtDate=d=>{if(!d)return'';const[y,m,j]=d.split('-').map(Number);if(!y)return'';return new Date(y,(m||1)-1,j||1).toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'})};
 const emoOf=c=>c.emoji||EMO[c.type+'|'+c.titre]||EMO[c.titre]||'';
 const key=(t,ti)=>t+'|'+norm(ti);
+/* une même œuvre écrite autrement (Spy×Family / Spy x Family, ponctuation, « (anime) ») garde la même clé */
+const loose=s=>norm(s).replace(/×/g,'x').replace(/&/g,'et').replace(/[^a-z0-9]+/g,'');
+const wtype=(t,ti)=>t==='serie'&&/\(anime\)\s*$/i.test(ti||'')?'anime':t;
+const wkey=(t,ti)=>wtype(t,ti)+'|'+loose(ti);
+const xid=e=>e&&e.src&&e.id!=null?e.src+':'+(e.kind||'')+':'+e.id:'';
 
 /* ---------- stockage ---------- */
 /* profils : MLO garde les clés d'origine (aucune migration), PPI a les siennes */
@@ -252,13 +257,26 @@ let sType='tout',sStep='ask',sCur=null,sTmp={},sLast=null;
 let extra=ls.get('dv-extra',[]);if(!Array.isArray(extra))extra=[];
 let skipped=new Set(ls.get(pk('dv-skip'),[]));
 const saveSkip=()=>ls.set(pk('dv-skip'),[...skipped]);
-const seed=SUGG.map((a,i)=>({type:a[0],titre:a[1],annee:a[2],auteur:a[3],tomes:a[4]||null,r:((i*2654435761)>>>0)%1000})).sort((a,b)=>a.r-b.r);
+const seed=SUGG.map((a,i)=>({type:wtype(a[0],a[1]),titre:a[1].replace(/\s*\(anime\)\s*$/i,''),annee:a[2],auteur:a[3],tomes:a[4]||null,r:((i*2654435761)>>>0)%1000})).sort((a,b)=>a.r-b.r);
+/* tout ce qui est déjà répondu (liste + titres passés), par titre et par identifiant TMDB/AniList */
+function taken(){
+  const t=new Set();
+  for(const i of items){t.add(wkey(i.type,i.titre));const e=xid(i.ext);if(e)t.add(e)}
+  for(const k of skipped){const j=k.indexOf('|');if(j<0){t.add(k);continue}const ty=k.slice(0,j),ti=k.slice(j+1);t.add(wkey(ty,ti));if(ty==='serie')t.add(wkey('anime',ti))}
+  return t;
+}
+const extOf=c=>c.ext||(pcache[key(c.type,c.titre)+'|'+(c.annee||'')]||{}).ext;
 function pool(){
-  const known=new Set(items.map(i=>key(i.type,i.titre)));const seen=new Set();
-  return [...extra,...seed].filter(x=>{const k=key(x.type,x.titre);if(known.has(k)||skipped.has(k)||seen.has(k))return false;seen.add(k);return sType==='tout'||x.type===sType});
+  const t=taken(),seen=new Set();
+  return [...extra,...seed].filter(x=>{const k=wkey(x.type,x.titre),e=xid(extOf(x));
+    if(t.has(k)||seen.has(k)||(e&&(t.has(e)||seen.has(e))))return false;
+    seen.add(k);if(e)seen.add(e);return sType==='tout'||x.type===sType});
 }
 const posterFor=c=>c.poster||(pcache[key(c.type,c.titre)+'|'+(c.annee||'')]||{}).poster||'';
-function prefetch(p){p.slice(0,4).forEach(c=>{if(!posterFor(c)&&!((key(c.type,c.titre)+'|'+(c.annee||''))in pcache)&&(READ(c.type)||tmdbKey()))best(c.type,c.titre,c.annee).then(()=>{if(sCur===c&&sStep==='ask')sRender()})})}
+/* une seule tentative par titre et par visite : si la recherche échoue (réseau, trop de demandes), on ne relance pas en boucle */
+const ptried=new Set();
+function prefetch(p){p.slice(0,4).forEach(c=>{const k=key(c.type,c.titre)+'|'+(c.annee||'');if(posterFor(c)||k in pcache||ptried.has(k)||(NEEDKEY(c.type)&&!tmdbKey()))return;
+  ptried.add(k);best(c.type,c.titre,c.annee).then(r=>{if(r&&r.poster&&sCur===c&&sStep==='ask')sRender()})})}
 function sRender(){
   const p=pool();if(sStep==='ask')sCur=p[0]||null;
   const n=items.filter(i=>i.statut!=='ignore').length;
@@ -270,13 +288,14 @@ function sRender(){
   let qq='';
   if(sStep==='ask'){
     qq=`<p class="sq">Tu ${READ(t)?"l'as lu":"l'as vu"} ?</p><div class="sacts">
-      <button type="button" class="btn" data-a="fait">${READ(t)?'Oui, lu':'Oui, vu'}${t==='serie'||t==='manga'?' en entier':''}</button>
-      ${t!=='film'?`<button type="button" class="btn alt" data-a="encours">${t==='serie'?'Je la regarde en ce moment':'Je suis en train de le lire'}</button>`:''}
+      <button type="button" class="btn" data-a="fait">${READ(t)?'Oui, lu':'Oui, vu'}${t==='serie'||t==='manga'||t==='anime'?' en entier':''}</button>
+      ${t!=='film'?`<button type="button" class="btn alt" data-a="encours">${t==='serie'?'Je la regarde en ce moment':t==='anime'?'Je le regarde en ce moment':'Je suis en train de le lire'}</button>`:''}
       <div class="two"><button type="button" class="btn alt" data-a="avoir">${READ(t)?'À lire':'À voir'}</button><button type="button" class="btn alt" data-a="ignore">Pas pour moi</button></div>
       <button type="button" class="btn alt" data-a="interesse">Ça m'intéresse, mais je ne ${READ(t)?'le lirai':'le verrai'} pas</button>
       <button type="button" class="lnk" data-a="skip">Je ne connais pas, passer</button></div>`;
   }else if(sStep==='prog'){
     qq=(t==='manga'?`<p class="sq">Tu en es à quel tome ?</p><div class="sin"><label>Dernier tome lu<input id="sto" type="number" min="1" inputmode="numeric" value="1"></label><label>Tomes parus<input id="stot" type="number" min="1" inputmode="numeric" value="${esc(c.tomes||'')}"></label></div>`
+      :t==='anime'?`<p class="sq">Tu en es où ?</p><div class="sin"><label>Épisode<input id="sepi" type="number" min="0" inputmode="numeric" value="1"></label></div>`
       :`<p class="sq">Tu en es où ?</p><div class="sin"><label>Saison<input id="ssa" type="number" min="1" inputmode="numeric" value="1"></label><label>Épisode<input id="sepi" type="number" min="0" inputmode="numeric" value="1"></label></div>`)
       +`<div class="sacts" style="margin-top:10px"><button type="button" class="btn" data-a="progok">Continuer</button></div>`;
   }else{
@@ -292,6 +311,7 @@ function sSave(statut,note){
   const tomes=c.tomes||pc.tomes;
   if(c.type==='manga'&&tomes&&data.tomes==null)data.tomes=tomes;
   if(c.type==='manga'&&statut==='fait'&&data.tomes&&data.tome==null)data.tome=data.tomes;
+  const eps=c.episodes||pc.episodes;if(c.type==='anime'&&eps&&data.episodes==null)data.episodes=eps;
   sStep='ask';sTmp={};put(data);sLast={id:data.id,titre:c.titre};sRender();
 }
 $('#scard').addEventListener('click',e=>{
@@ -300,12 +320,13 @@ $('#scard').addEventListener('click',e=>{
   if(b.id==='sreset'){skipped.clear();saveSkip();sRender();return}
   if(sStep==='saving')return;
   const a=b.dataset.a;
-  if(a==='skip'){skipped.add(key(sCur.type,sCur.titre));saveSkip();sRender();return}
+  if(a==='skip'){skipped.add(key(sCur.type,sCur.titre));const e=xid(extOf(sCur));if(e)skipped.add(e);saveSkip();sRender();return}
   if(a==='avoir'||a==='ignore'||a==='interesse'){sSave(a,0);return}
   if(a==='fait'){sTmp={};sStep='rate';sCur.st='fait';sRender();return}
   if(a==='encours'){sTmp={};sCur.st='encours';sStep='prog';sRender();return}
   if(a==='progok'){
     if(sCur.type==='manga'){const v=parseInt($('#sto').value),tt=parseInt($('#stot').value);sTmp={tome:Math.max(0,v||0)};if(tt>0)sTmp.tomes=tt}
+    else if(sCur.type==='anime')sTmp={episode:Math.max(0,parseInt($('#sepi').value)||0)};
     else sTmp={saison:Math.max(1,parseInt($('#ssa').value)||1),episode:Math.max(0,parseInt($('#sepi').value)||0)};
     sStep='rate';sRender();return}
   if(b.dataset.n!=null){sStep='saving';b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.n<=+b.dataset.n));setTimeout(()=>sSave(sCur.st,+b.dataset.n),180)}
@@ -323,16 +344,18 @@ $('#smore').addEventListener('click',async()=>{
     for(const it of liked){
       if(it.ext.src==='tmdb'&&tmdbKey()){const k=it.ext.kind==='tv'?'tv':'movie';const d=await tmdb(`/${k}/${it.ext.id}/recommendations`);found.push(...d.results.slice(0,10).map(m=>fromTmdb(m,k)))}
       if(it.ext.src==='anilist'){const d=await anilist(`query($id:Int){Media(id:$id){recommendations(perPage:10,sort:RATING_DESC){nodes{mediaRecommendation{${AFIELDS} type}}}}}`,{id:it.ext.id});
-        found.push(...d.Media.recommendations.nodes.map(n=>n.mediaRecommendation).filter(m=>m&&m.type==='MANGA').map(fromAni))}
+        const an=it.type==='anime';found.push(...d.Media.recommendations.nodes.map(n=>n.mediaRecommendation).filter(m=>m&&m.type===(an?'ANIME':'MANGA')).map(an?fromAniA:fromAni))}
     }
     if(found.length<10){
       if(want('film')&&tmdbKey()){page.film++;const d=await tmdb('/movie/top_rated',{page:page.film,region:'FR'});found.push(...d.results.map(m=>fromTmdb(m,'movie')))}
       if(want('serie')&&tmdbKey()){page.serie++;const d=await tmdb('/tv/top_rated',{page:page.serie});found.push(...d.results.map(m=>fromTmdb(m,'tv')))}
+      if(want('anime')){page.anime=(page.anime||0)+1;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:ANIME,sort:POPULARITY_DESC){${ANFIELDS}}}}`,{p:page.anime});found.push(...d.Page.media.map(fromAniA))}
       if(want('manga')){page.manga++;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:MANGA,sort:POPULARITY_DESC){${AFIELDS}}}}`,{p:page.manga});found.push(...d.Page.media.map(fromAni))}
       ls.set('dv-page',page);
     }
-    const ks=new Set(extra.map(x=>key(x.type,x.titre)));
-    const add=found.filter(x=>x.titre&&!ks.has(key(x.type,x.titre))&&ks.add(key(x.type,x.titre)));
+    /* on ne garde que les idées vraiment nouvelles : ni déjà proposées, ni déjà dans ta liste, ni passées */
+    const ks=taken();for(const x of extra){ks.add(wkey(x.type,x.titre));const e=xid(x.ext);if(e)ks.add(e)}
+    const add=found.filter(x=>{if(!x.titre)return false;const k=wkey(x.type,x.titre),e=xid(x.ext);if(ks.has(k)||(e&&ks.has(e)))return false;ks.add(k);if(e)ks.add(e);return true});
     extra=[...add.sort(()=>Math.random()-.5),...extra].slice(0,600);ls.set('dv-extra',extra);
     sStep='ask';sRender();
     $('#serr').textContent=add.length?'':(want('livre')&&sType==='livre'?'Pas de nouvelles idées de livres pour le moment.':'Pas de nouvelles idées trouvées, réessaie.');
@@ -471,7 +494,14 @@ function paintSettings(){
   $('#gkey').value=ls.get('dv-tmdb','');
   const l=ls.get(pk('dv-lastexp'),0);$('#gsave').textContent='La liste de '+profil+' est enregistrée dans ce navigateur, sur cet appareil. '+(l?'Dernière sauvegarde téléchargée le '+new Date(l).toLocaleDateString('fr-FR')+'.':'Télécharge une sauvegarde de temps en temps pour ne rien perdre.');
 }
-$('#gear').addEventListener('click',()=>{paintSettings();$('#gmsg').textContent='';$('#ovg').classList.add('on')});
+async function paintStore(){
+  const w=[];
+  if(/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))
+    w.push(navigator.standalone?'Tu utilises l\'icône de l\'écran d\'accueil : ouvre toujours Déjà vu depuis cette icône. Dans Safari, c\'est une autre liste, séparée.':'Tu es dans Safari : la liste de l\'icône de l\'écran d\'accueil est une autre liste, séparée. Choisis l\'un ou l\'autre et garde-le. Safari peut aussi effacer la liste si tu n\'ouvres pas le site pendant 7 jours : l\'icône de l\'écran d\'accueil évite ça.');
+  try{if(navigator.storage&&navigator.storage.persisted&&!(await navigator.storage.persisted())&&!w.length)w.push('Ce navigateur peut effacer la liste s\'il manque de place. Télécharge une sauvegarde de temps en temps.')}catch(e){}
+  $('#gwarn').textContent=w.join(' ');
+}
+$('#gear').addEventListener('click',()=>{paintSettings();paintStore();$('#gmsg').textContent='';$('#ovg').classList.add('on')});
 $('#gkeyok').addEventListener('click',()=>{const v=$('#gkey').value.trim();ls.set('dv-tmdb',v);pcache=Object.fromEntries(Object.entries(pcache).filter(([,v])=>v));ls.set('dv-pc',pcache);items=items.map(i=>({...i,pTried:undefined}));persist();paintSettings();toast(v?'Clé enregistrée.':'Clé retirée.');fillPosters()});
 $('#gexp').addEventListener('click',()=>{
   const blob=new Blob([JSON.stringify({app:'dejavu',version:1,profil,exporte:new Date().toISOString(),items},null,1)],{type:'application/json'});
