@@ -135,7 +135,7 @@ let shown=60;
 function render(){
   paintNew();
   const c=t=>items.filter(i=>i.type===t&&i.statut==='fait').length;
-  $('#stats').innerHTML=`<span class="stat"><b>${c('film')}</b>films</span><span class="stat"><b>${c('serie')}</b>séries</span><span class="stat"><b>${c('livre')}</b>livres</span><span class="stat"><b>${c('manga')}</b>mangas</span><span class="stat"><b>${c('anime')}</b>animés</span><span class="stat"><b>${c('webtoon')}</b>webtoons</span><span class="stat"><b>${c('spectacle')}</b>spectacles</span>`;
+  $('#stats').innerHTML=`<span class="stat stgo">Mes stats ›</span><span class="stat"><b>${c('film')}</b>films</span><span class="stat"><b>${c('serie')}</b>séries</span><span class="stat"><b>${c('livre')}</b>livres</span><span class="stat"><b>${c('manga')}</b>mangas</span><span class="stat"><b>${c('anime')}</b>animés</span><span class="stat"><b>${c('webtoon')}</b>webtoons</span><span class="stat"><b>${c('spectacle')}</b>spectacles</span>`;
   paintGenres();
   const v=view();
   if(!items.filter(i=>i.statut!=='ignore').length){$('#list').innerHTML=`<div class="empty"><b>Ta liste est vide</b>Ouvre « Suggestions » en haut : je te propose des titres, tu dis si tu les as vus et tu les notes. Ou ajoute un titre avec « + Ajouter ».</div>`;return}
@@ -701,6 +701,73 @@ $('#gsynclink').addEventListener('click',async()=>{
 });
 document.addEventListener('visibilitychange',()=>{if(!stok())return;if(document.visibilityState==='visible'){if(Date.now()-sLastRun>20000)syncNow()}else if(sT)syncNow()});
 window.addEventListener('online',()=>syncNow());
+
+/* ---------- stats : temps passé, lectures, genres, bilan de l'année ---------- */
+/* durées par défaut quand TMDB / AniList ne la donnent pas : on le signale par « environ » */
+const DUR={film:110,serie:45,anime:24};
+const vu=i=>i.statut==='fait'||i.statut==='encours'||i.statut==='abandon';
+function epsSeen(i){
+  /* séries : épisodes vus d'après la saison et l'épisode, ou toute la série si vue */
+  const inf=i.inf||{},s=Array.isArray(inf.s)?inf.s:null;
+  if(i.type==='anime')return i.statut==='fait'?(i.episodes||inf.n||i.episode||0):(i.episode||0);
+  if(i.statut==='fait')return inf.n||(s?s.reduce((a,b)=>a+b,0):0);
+  const sa=i.saison||1;let n=i.episode||0;for(let k=1;k<sa;k++)n+=s&&s[k-1]!=null?s[k-1]:10;return n;
+}
+function minutesOf(i){
+  if(!vu(i))return {m:0,est:false};
+  if(i.type==='film')return i.statut==='fait'?{m:(i.inf&&i.inf.d)||DUR.film,est:!(i.inf&&i.inf.d)}:{m:0,est:false};
+  if(i.type!=='serie'&&i.type!=='anime')return {m:0,est:false};
+  let n=epsSeen(i),est=!(i.inf&&i.inf.d);
+  if(!n&&i.statut==='fait'){n=i.type==='anime'?12:(i.nbSaisons||1)*10;est=true}
+  return {m:n*((i.inf&&i.inf.d)||DUR[i.type]),est};
+}
+const tomesOf=i=>i.type!=='manga'||!vu(i)?0:(i.statut==='fait'?(i.tome||i.tomes||0):(i.tome||0));
+const chapsOf=i=>i.type!=='webtoon'||!vu(i)?0:(i.statut==='fait'?(i.chapitre||i.chapitres||0):(i.chapitre||0));
+const fmtDur=m=>{const h=Math.round(m/60);if(h<1)return m+' min';if(h<48)return h+' h';const j=Math.floor(h/24),r=h%24;return j+' jour'+(j>1?'s':'')+(r?' '+r+' h':'')};
+const nf=n=>Number(n).toLocaleString('fr-FR');
+let stYear='';
+function statsYears(){return [...new Set(items.filter(i=>vu(i)&&i.date).map(i=>i.date.slice(0,4)))].filter(y=>/^\d{4}$/.test(y)).sort().reverse()}
+function paintStats(){
+  const ys=statsYears(),cy=String(new Date().getFullYear());
+  if(stYear&&!ys.includes(stYear))stYear='';
+  seg($('#styear'),[['','Depuis le début'],...ys.slice(0,6).map(y=>[y,y===cy?'Cette année':y])],stYear,v=>{stYear=v;paintStats()});
+  const L=items.filter(i=>vu(i)&&(!stYear||(i.date||'').startsWith(stYear)));
+  let mins=0,est=false;for(const i of L){const r=minutesOf(i);mins+=r.m;if(r.m&&r.est)est=true}
+  const cnt=t=>L.filter(i=>i.type===t&&i.statut==='fait').length;
+  const tomes=L.reduce((a,i)=>a+tomesOf(i),0),chaps=L.reduce((a,i)=>a+chapsOf(i),0);
+  const eps=L.filter(i=>i.type==='serie'||i.type==='anime').reduce((a,i)=>a+epsSeen(i),0);
+  const tile=(n,l,s)=>`<div class="stile"><b>${n}</b><span>${l}</span>${s?`<small>${s}</small>`:''}</div>`;
+  let h='';
+  if(!L.length){$('#stbody').innerHTML=`<div class="empty"><b>Pas encore de stats</b>${stYear?'Rien de vu ou lu avec une date en '+esc(stYear)+'.':'Marque des titres comme vus ou lus et je fais les comptes.'}</div>`;return}
+  h+=`<div class="shero"><span>${stYear?(stYear===cy?'Cette année':'En '+esc(stYear))+', tu as passé':'Tu as passé'}</span><b>${est?'environ ':''}${esc(fmtDur(mins))}</b><span>devant des films, séries et animés${eps?` · ${nf(eps)} épisode${eps>1?'s':''}`:''}</span></div>`;
+  h+='<div class="stiles">'+[
+    tile(cnt('film'),'film'+(cnt('film')>1?'s':'')+' vu'+(cnt('film')>1?'s':'')),
+    tile(cnt('serie'),'série'+(cnt('serie')>1?'s':'')+' finie'+(cnt('serie')>1?'s':'')),
+    tile(cnt('anime'),'animé'+(cnt('anime')>1?'s':'')+' fini'+(cnt('anime')>1?'s':'')),
+    tile(cnt('livre'),'livre'+(cnt('livre')>1?'s':'')+' lu'+(cnt('livre')>1?'s':'')),
+    tile(nf(tomes),'tome'+(tomes>1?'s':'')+' de manga',cnt('manga')?cnt('manga')+' série'+(cnt('manga')>1?'s':'')+' terminée'+(cnt('manga')>1?'s':''):''),
+    tile(nf(chaps),'chapitre'+(chaps>1?'s':'')+' de webtoon'),
+    tile(cnt('spectacle'),'spectacle'+(cnt('spectacle')>1?'s':''))].join('')+'</div>';
+  /* genres préférés : plus le titre est bien noté, plus il compte */
+  const G=new Map();
+  for(const i of L)for(const g of genresOf(i)){const o=G.get(g)||{n:0,s:0,k:0,sc:0};o.n++;if(i.note){o.s+=i.note;o.k++}o.sc+=i.note?i.note-2:1;G.set(g,o)}
+  const top=[...G].filter(([,o])=>o.sc>0).sort((a,b)=>b[1].sc-a[1].sc||b[1].n-a[1].n).slice(0,6);
+  if(top.length){const mx=top[0][1].sc;
+    h+='<div class="nsec">Mes genres préférés</div><p class="hint">Calculé avec tes notes : un titre noté 5 étoiles compte plus qu\'un titre noté 2.</p><div class="bars">'+top.map(([g,o])=>`<div class="brow" title="${esc(g)} : ${o.n} titre${o.n>1?'s':''}${o.k?', moyenne '+(o.s/o.k).toFixed(1).replace('.',',')+' étoiles':''}"><span class="bl">${esc(g)}</span><span class="bt"><i style="width:${Math.max(4,Math.round(o.sc/mx*100))}%"></i></span><span class="bv">${o.n} titre${o.n>1?'s':''}${o.k?' · ★ '+(o.s/o.k).toFixed(1).replace('.',','):''}</span></div>`).join('')+'</div>';}
+  else h+='<div class="nsec">Mes genres préférés</div><p class="hint">Les genres arrivent petit à petit depuis TMDB et AniList. Reviens un peu plus tard.</p>';
+  /* bilan de l'année : mois par mois, coups de cœur */
+  if(stYear){
+    const M=Array(12).fill(0);for(const i of L)if(i.statut==='fait'){const m=+(i.date||'').slice(5,7);if(m>=1&&m<=12)M[m-1]++}
+    const mx=Math.max(1,...M),MN=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
+    const best=M.indexOf(Math.max(...M));
+    h+=`<div class="nsec">Mois par mois</div>${M.some(Boolean)?`<p class="hint">Titres terminés chaque mois. Ton mois le plus chargé : ${['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'][best]} (${M[best]}).</p>`:''}<div class="months">${M.map((n,k)=>`<div class="mo" title="${MN[k]} : ${n} titre${n>1?'s':''}"><span class="mv">${n||''}</span><i style="height:${n?Math.max(6,Math.round(n/mx*100)):0}%"></i><span class="ml">${['jan','fév','mar','avr','mai','jun','jul','aoû','sep','oct','nov','déc'][k]}</span></div>`).join('')}</div>`;
+  }
+  const fav=L.filter(i=>i.note===5).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,8);
+  if(fav.length)h+=`<div class="nsec">Mes coups de cœur${stYear?' de '+(stYear===cy?'l\'année':esc(stYear)):''}</div>`+fav.map(i=>`<div class="nv">${nvThumb(i)}<div><b>${esc(i.titre)}</b><small>${esc([TNAME[i.type],i.date?fmtDate(i.date):''].filter(Boolean).join(' · '))}</small></div><span class="stars">★★★★★</span></div>`).join('');
+  if(est)h+='<p class="hint" style="margin-top:14px">« Environ » : quand je ne connais pas la durée exacte, je compte 1 h 50 par film, 45 min par épisode de série et 24 min par épisode d\'animé.</p>';
+  $('#stbody').innerHTML=h;
+}
+$('#stats').addEventListener('click',()=>{const ys=statsYears(),cy=String(new Date().getFullYear());stYear=ys.includes(cy)?cy:'';paintStats();$('#ovst').classList.add('on')});
 
 /* ---------- réglages ---------- */
 function paintSettings(){
