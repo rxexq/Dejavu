@@ -68,15 +68,18 @@ async function tmdb(path,params={}){
   for(const[a,b]of Object.entries(params))u.searchParams.set(a,b);
   const r=await fetch(u);if(!r.ok)throw new Error('tmdb '+r.status);return r.json();
 }
-const AFIELDS='id title{romaji english} coverImage{large} volumes chapters countryOfOrigin status startDate{year} staff(perPage:2,sort:RELEVANCE){nodes{name{full}}}';
+const AFIELDS='id title{romaji english} coverImage{large} averageScore volumes chapters countryOfOrigin status startDate{year} staff(perPage:2,sort:RELEVANCE){nodes{name{full}}}';
 async function anilist(query,variables){
   const r=await fetch('https://graphql.anilist.co',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({query,variables})});
   if(!r.ok)throw new Error('anilist '+r.status);return (await r.json()).data;
 }
-const fromTmdb=(m,kind)=>({type:kind==='tv'?'serie':'film',titre:kind==='tv'?m.name:m.title,annee:String((kind==='tv'?m.first_air_date:m.release_date)||'').slice(0,4),poster:m.poster_path?TIMG+m.poster_path:'',ext:{src:'tmdb',kind,id:m.id}});
-const ANFIELDS='id title{romaji english} coverImage{large} episodes status startDate{year} studios(isMain:true){nodes{name}}';
-const fromAniA=m=>({type:'anime',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.studios&&m.studios.nodes||[]).map(n=>n.name).slice(0,2).join(', '),poster:m.coverImage&&m.coverImage.large||'',episodes:m.episodes||null,ext:{src:'anilist',id:m.id}});
-const fromAni=m=>({type:'manga',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.staff&&m.staff.nodes||[]).map(n=>n.name.full).join(', '),poster:m.coverImage&&m.coverImage.large||'',tomes:m.status==='FINISHED'&&m.volumes?m.volumes:null,ext:{src:'anilist',id:m.id}});
+/* note du public sur 10 : TMDB l'est déjà, AniList est sur 100 ; rien si trop peu de votes */
+const tmVote=m=>m&&m.vote_count>=5&&m.vote_average?Math.round(m.vote_average*10)/10:null;
+const aniVote=m=>m&&m.averageScore?m.averageScore/10:null;
+const fromTmdb=(m,kind)=>({vote:tmVote(m),type:kind==='tv'?'serie':'film',titre:kind==='tv'?m.name:m.title,annee:String((kind==='tv'?m.first_air_date:m.release_date)||'').slice(0,4),poster:m.poster_path?TIMG+m.poster_path:'',ext:{src:'tmdb',kind,id:m.id}});
+const ANFIELDS='id title{romaji english} coverImage{large} averageScore episodes status startDate{year} studios(isMain:true){nodes{name}}';
+const fromAniA=m=>({vote:aniVote(m),type:'anime',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.studios&&m.studios.nodes||[]).map(n=>n.name).slice(0,2).join(', '),poster:m.coverImage&&m.coverImage.large||'',episodes:m.episodes||null,ext:{src:'anilist',id:m.id}});
+const fromAni=m=>({vote:aniVote(m),type:'manga',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.staff&&m.staff.nodes||[]).map(n=>n.name.full).join(', '),poster:m.coverImage&&m.coverImage.large||'',tomes:m.status==='FINISHED'&&m.volumes?m.volumes:null,ext:{src:'anilist',id:m.id}});
 /* webtoons : AniList les range avec les mangas, souvent venus de Corée (manhwa) ou de Chine (manhua) */
 const fromAniW=m=>({...fromAni(m),type:'webtoon',tomes:null,chapitres:m.chapters||null});
 const fromAniAny=m=>m.countryOfOrigin&&m.countryOfOrigin!=='JP'?fromAniW(m):fromAni(m);
@@ -105,7 +108,7 @@ async function best(type,titre,annee){
   let res=null;
   try{const q=titre.replace(/\s*\(anime\)\s*$/i,'');const l=await search(type==='serie'&&/\(anime\)/i.test(titre)?'serie':type,q);
     res=(annee&&l.find(x=>x.annee===String(annee)))||l.find(x=>x.poster)||l[0]||null;
-    if(res)res={poster:res.poster,ext:res.ext,tomes:res.tomes||null,episodes:res.episodes||null,chapitres:res.chapitres||null};
+    if(res)res={poster:res.poster,ext:res.ext,vote:res.vote||null,tomes:res.tomes||null,episodes:res.episodes||null,chapitres:res.chapitres||null};
   }catch(e){if(String(e.message)==='nokey')return null;return null}
   pcache[k]=res;ls.set('dv-pc',pcache);return res;
 }
@@ -300,18 +303,29 @@ function pool(){
     if(t.has(k)||seen.has(k)||(e&&(t.has(e)||seen.has(e))))return false;
     seen.add(k);if(e)seen.add(e);return sType==='tout'||x.type===sType});
 }
+/* note publique : sur la suggestion, sinon trouvée avec l'affiche, sinon demandée à part (une fois par titre) */
+let vcache=ls.get('dv-vc',{});
+const voteFor=c=>{if(c.vote)return c.vote;const pc=pcache[key(c.type,c.titre)+'|'+(c.annee||'')];if(pc&&pc.vote)return pc.vote;const e=xid(extOf(c));return e&&vcache[e]||null};
+const vtried=new Set();
+function fetchVote(c){
+  const ex=extOf(c),e=xid(ex);if(!e||voteFor(c)||e in vcache||vtried.has(e))return;
+  if(ex.src==='tmdb'&&!tmdbKey())return;if(ex.src!=='tmdb'&&ex.src!=='anilist')return;
+  vtried.add(e);
+  (ex.src==='tmdb'?tmdb(`/${ex.kind==='tv'?'tv':'movie'}/${ex.id}`).then(tmVote):anilist('query($id:Int){Media(id:$id){averageScore}}',{id:ex.id}).then(d=>aniVote(d&&d.Media)))
+    .then(v=>{vcache[e]=v;ls.set('dv-vc',vcache);if(v&&sCur===c&&sStep==='ask')sRender()}).catch(()=>{});
+}
 const posterFor=c=>c.poster||(pcache[key(c.type,c.titre)+'|'+(c.annee||'')]||{}).poster||'';
 /* une seule tentative par titre et par visite : si la recherche échoue (réseau, trop de demandes), on ne relance pas en boucle */
 const ptried=new Set();
 function prefetch(p){p.slice(0,4).forEach(c=>{const k=key(c.type,c.titre)+'|'+(c.annee||'');if(posterFor(c)||k in pcache||ptried.has(k)||(NEEDKEY(c.type)&&!tmdbKey()))return;
-  ptried.add(k);best(c.type,c.titre,c.annee).then(r=>{if(r&&r.poster&&sCur===c&&sStep==='ask')sRender()})})}
+  ptried.add(k);best(c.type,c.titre,c.annee).then(r=>{if(r&&(r.poster||r.vote)&&sCur===c&&sStep==='ask')sRender()})})}
 function sRender(){
   const p=pool();if(sStep==='ask')sCur=p[0]||null;
   const n=items.filter(i=>i.statut!=='ignore').length;
   $('#sfoot').textContent=`${n} titre${n>1?'s':''} dans ta liste · ${p.length} suggestion${p.length>1?'s':''} restante${p.length>1?'s':''}`;
   const undo=sLast?`<button type="button" class="lnk" id="sundo">Annuler ma dernière réponse (${esc(sLast.titre)})</button>`:'';
   if(!sCur){$('#scard').innerHTML=`<div class="empty"><b>Plus rien à proposer ici</b>Touche « Plus de suggestions » juste en dessous.${skipped.size?`<br><button type="button" class="lnk" id="sreset">Revoir les ${skipped.size} titres passés</button>`:''}</div>${undo}`;return}
-  prefetch(p);
+  prefetch(p);fetchVote(sCur);
   const c=sCur,t=c.type,meta=[c.auteur,c.annee,c.tomes?c.tomes+' tomes':''].filter(Boolean).map(esc).join(' · ');
   let qq='';
   if(sStep==='ask'){
@@ -332,7 +346,9 @@ function sRender(){
   }
   let h=0;for(const ch of c.titre)h=(h*31+ch.charCodeAt(0))>>>0;const hu=h%360;const emo=emoOf(c);const img=safeImg(posterFor(c));
   const post=`<div class="post${img?' has':''}" aria-hidden="true" style="background:linear-gradient(160deg,hsl(${hu} 70% 50%),hsl(${(hu+50)%360} 65% 28%))">${img?`<img src="${esc(img)}" alt="">`:''}${ICON[t]}${emo?`<span class="em">${esc(emo)}</span>`:''}<b>${esc(c.titre)}</b><i>${esc(c.annee||'')}</i></div>`;
-  $('#scard').innerHTML=`<div class="scard"><div class="shead ${esc(t)}">${ICON[t]}${esc(TNAME[t])}</div><div class="sbody">${post}<p class="stit">${esc(c.titre)}</p><div class="smeta">${meta}</div>${qq}</div></div>${undo}`;
+  const vo=voteFor(c),vs=(extOf(c)||{}).src;
+  const vhtml=vo&&(vs==='tmdb'||vs==='anilist')?`<div class="svote" title="Note moyenne du public sur ${vs==='tmdb'?'TMDB':'AniList'}">★ ${esc(vo.toFixed(1).replace('.',','))}<small>/10 · ${vs==='tmdb'?'TMDB':'AniList'}</small></div>`:'';
+  $('#scard').innerHTML=`<div class="scard"><div class="shead ${esc(t)}">${ICON[t]}${esc(TNAME[t])}</div><div class="sbody">${post}<p class="stit">${esc(c.titre)}</p><div class="smeta">${meta}</div>${vhtml}${qq}</div></div>${undo}`;
 }
 function sSave(statut,note){
   const c=sCur,pc=pcache[key(c.type,c.titre)+'|'+(c.annee||'')]||{};
