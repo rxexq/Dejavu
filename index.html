@@ -59,6 +59,7 @@
     <button data-s="fait" aria-pressed="false">Vu / Lu</button>
     <button data-s="encours" aria-pressed="false">En cours</button>
     <button data-s="avoir" aria-pressed="false">À voir / À lire</button>
+    <button data-s="interesse" aria-pressed="false">Intéressant</button>
     <button data-s="abandon" aria-pressed="false">Abandonné</button>
   </div>
   <div id="note" aria-live="polite"></div>
@@ -96,6 +97,7 @@
       <div style="font-size:14px;font-weight:600;margin-bottom:4px">Statut</div>
       <div class="seg" id="fstat" role="group" aria-label="Statut"></div>
     </div>
+    <p class="hint hide" id="fint">Tu ne comptes pas le voir ou le lire, mais il te plaît : je m'en sers pour te proposer des titres qui te ressemblent.</p>
     <div class="row" id="fep">
       <label>Saison<input id="fsa" type="number" min="1" inputmode="numeric"></label>
       <label>Épisode<input id="fepi" type="number" min="0" inputmode="numeric"></label>

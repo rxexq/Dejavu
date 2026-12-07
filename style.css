@@ -44,6 +44,7 @@ h1{font:800 clamp(34px,8vw,48px)/1.05 Archivo,sans-serif;margin:0;letter-spacing
 .pill.fait{background:light-dark(#e3f0e6,#22352a);color:light-dark(#1d6b37,#8fd6a6)}
 .pill.encours{background:light-dark(#fff1cc,#3a3018);color:light-dark(#8a5a00,#ffd36b)}
 .pill.abandon{text-decoration:line-through}
+.pill.interesse{background:light-dark(#efe6fb,#2f2540);color:light-dark(#6a32c2,#c9a8ff)}
 .stars{color:var(--star);letter-spacing:1px;white-space:nowrap}
 .ep{display:flex;align-items:center;gap:8px;margin-top:8px}
 .ep span{font-weight:600;font-size:14px;white-space:nowrap}

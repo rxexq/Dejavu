@@ -17,8 +17,10 @@ const TNAME={film:'Film',serie:'Série',livre:'Livre',manga:'Manga',anime:'Anim�
 const NEEDKEY=t=>t==='film'||t==='serie';
 const SORTES=['Théâtre','Concert','Humour','Comédie musicale','Danse','Opéra','Cirque','Autre'];
 const READ=t=>t==='livre'||t==='manga';
-const statsFor=t=>t==='film'?['fait','avoir','abandon']:t==='spectacle'?['fait','avoir']:['fait','encours','avoir','abandon'];
-const sLabel=(s,t)=>({fait:READ(t)?'Lu':(t==='serie'?'Vue':'Vu'),encours:'En cours',avoir:READ(t)?'À lire':'À voir',abandon:'Abandonné'})[s]||'';
+const statsFor=t=>t==='film'?['fait','avoir','interesse','abandon']:t==='spectacle'?['fait','avoir','interesse']:['fait','encours','avoir','interesse','abandon'];
+/* statuts sans progression : rien vu ou lu pour l'instant */
+const NOPROG=s=>s==='avoir'||s==='interesse';
+const sLabel=(s,t)=>({fait:READ(t)?'Lu':(t==='serie'?'Vue':'Vu'),encours:'En cours',avoir:READ(t)?'À lire':'À voir',interesse:'Intéressant',abandon:'Abandonné'})[s]||'';
 const fmtDate=d=>{if(!d)return'';const[y,m,j]=d.split('-').map(Number);if(!y)return'';return new Date(y,(m||1)-1,j||1).toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'})};
 const emoOf=c=>c.emoji||EMO[c.type+'|'+c.titre]||EMO[c.titre]||'';
 const key=(t,ti)=>t+'|'+norm(ti);
@@ -106,7 +108,7 @@ function render(){
     const stars=i.note?`<span class="stars" aria-label="${+i.note} sur 5">${'★'.repeat(i.note)}${'☆'.repeat(5-i.note)}</span>`:'';
     const d=i.date?`<span>${esc(fmtDate(i.date))}</span>`:'';
     const ep=i.type==='serie'&&i.statut==='encours'?`<div class="ep"><span>Saison ${esc(i.saison||1)}${i.nbSaisons?'/'+esc(i.nbSaisons):''} · Épisode ${esc(i.episode||0)}</span><button data-ep="${esc(i.id)}">+1 épisode</button><button data-sa="${esc(i.id)}">Saison suivante</button></div>`:'';
-    const tm=i.type==='manga'&&i.statut!=='avoir'&&(i.tome||i.statut==='encours')?`<div class="ep"><span>Tome ${esc(i.tome||0)}${i.tomes?` / ${esc(i.tomes)}`:''}</span>${i.statut!=='encours'?'':`<button data-tm="${esc(i.id)}">+1 tome</button>`}</div>`:'';
+    const tm=i.type==='manga'&&!NOPROG(i.statut)&&(i.tome||i.statut==='encours')?`<div class="ep"><span>Tome ${esc(i.tome||0)}${i.tomes?` / ${esc(i.tomes)}`:''}</span>${i.statut!=='encours'?'':`<button data-tm="${esc(i.id)}">+1 tome</button>`}</div>`:'';
     const atot=i.episodes||(i.ext&&anc[i.ext.id]&&anc[i.ext.id].ep)||0;
     const ae=i.type==='anime'&&i.statut==='encours'?`<div class="ep"><span>Épisode ${esc(i.episode||0)}${atot?' / '+esc(atot):''}</span><button data-ae="${esc(i.id)}">+1 épisode</button></div>`:'';
     const img=safeImg(i.poster);const em=emoOf(i);
@@ -150,12 +152,13 @@ function paintForm(){
   const sp=t==='spectacle';$('#lan').classList.toggle('hide',sp);$('#llieu').classList.toggle('hide',!sp);$('#fsortew').classList.toggle('hide',!sp);
   $('#ftit').placeholder=sp?'Nom du spectacle':'Tape un titre, je le cherche';
   if(sp)seg($('#fsorte'),SORTES.map(x=>[x,x]),cur.sorte||'',v=>{cur.sorte=v});
-  $('#fani').classList.toggle('hide',!(t==='anime'&&cur.statut!=='avoir'));
+  $('#fani').classList.toggle('hide',!(t==='anime'&&!NOPROG(cur.statut)));
   if(!statsFor(t).includes(cur.statut))cur.statut='fait';
   seg($('#fstat'),statsFor(t).map(s=>[s,sLabel(s,t)]),cur.statut,v=>{cur.statut=v;if(v==='fait'&&!$('#fdate').value)$('#fdate').value=today();paintForm()});
-  $('#fep').classList.toggle('hide',!(t==='serie'&&cur.statut!=='avoir'));
-  $('#ftome').classList.toggle('hide',t!=='manga');
-  $('#ldate').textContent=cur.statut==='encours'?'Commencé le':sp&&cur.statut==='avoir'?'Date du spectacle':(READ(t)?'Lu le':'Vu le');
+  $('#fep').classList.toggle('hide',!(t==='serie'&&!NOPROG(cur.statut)));
+  $('#ftome').classList.toggle('hide',t!=='manga'||cur.statut==='interesse');
+  $('#fint').classList.toggle('hide',cur.statut!=='interesse');
+  $('#ldate').textContent=cur.statut==='encours'?'Commencé le':cur.statut==='interesse'?'Noté le':sp&&cur.statut==='avoir'?'Date du spectacle':(READ(t)?'Lu le':'Vu le');
   dupCheck();
 }
 function dupCheck(){const n=norm($('#ftit').value);const d=n&&items.find(i=>i.id!==cur.id&&i.type===cur.type&&norm(i.titre)===n&&i.statut!=='ignore');$('#dup').textContent=d?'Ce titre est déjà dans ta liste.':''}
@@ -193,12 +196,12 @@ $('#form').addEventListener('submit',e=>{
   e.preventDefault();
   const titre=$('#ftit').value.trim();
   if(!titre){$('#ferr').textContent='Il faut au moins un titre.';$('#ftit').focus();return}
-  const t=cur.type,serie=t==='serie'&&cur.statut!=='avoir',ani=t==='anime'&&cur.statut!=='avoir',sp=t==='spectacle';
+  const t=cur.type,serie=t==='serie'&&!NOPROG(cur.statut),ani=t==='anime'&&!NOPROG(cur.statut),sp=t==='spectacle';
   const base=ed?{...ed}:{id:uid(),cree:Date.now()};
   const data=clean({...base,type:t,titre,auteur:$('#faut').value.trim(),annee:sp?(($('#fdate').value||'').slice(0,4)):$('#fan').value.trim(),statut:cur.statut,note:cur.note||0,date:$('#fdate').value,
     saison:serie&&$('#fsa').value?Math.max(1,parseInt($('#fsa').value)||1):null,episode:serie&&$('#fepi').value!==''?Math.max(0,parseInt($('#fepi').value)||0):ani&&$('#fae').value!==''?Math.max(0,parseInt($('#fae').value)||0):null,
     episodes:t==='anime'&&$('#faet').value?Math.max(1,parseInt($('#faet').value)||1):null,lieu:sp?$('#flieu').value.trim():null,sorte:sp?cur.sorte||null:null,
-    tome:t==='manga'&&$('#fto').value!==''?Math.max(0,parseInt($('#fto').value)||0):null,tomes:t==='manga'&&$('#ftot').value?Math.max(1,parseInt($('#ftot').value)||1):null,
+    tome:t==='manga'&&cur.statut!=='interesse'&&$('#fto').value!==''?Math.max(0,parseInt($('#fto').value)||0):null,tomes:t==='manga'&&$('#ftot').value?Math.max(1,parseInt($('#ftot').value)||1):null,
     commentaire:$('#fcm').value.trim(),maj:Date.now()});
   if(pick){data.poster=pick.poster||data.poster;data.ext=pick.ext;if(pick.nbSaisons)data.nbSaisons=pick.nbSaisons}
   if(!sp){delete data.lieu;delete data.sorte}if(t!=='anime')delete data.episodes;
@@ -255,7 +258,7 @@ function pool(){
   return [...extra,...seed].filter(x=>{const k=key(x.type,x.titre);if(known.has(k)||skipped.has(k)||seen.has(k))return false;seen.add(k);return sType==='tout'||x.type===sType});
 }
 const posterFor=c=>c.poster||(pcache[key(c.type,c.titre)+'|'+(c.annee||'')]||{}).poster||'';
-function prefetch(p){p.slice(0,4).forEach(c=>{if(!posterFor(c)&&(READ(c.type)||tmdbKey()))best(c.type,c.titre,c.annee).then(()=>{if(sCur===c&&sStep==='ask')sRender()})})}
+function prefetch(p){p.slice(0,4).forEach(c=>{if(!posterFor(c)&&!((key(c.type,c.titre)+'|'+(c.annee||''))in pcache)&&(READ(c.type)||tmdbKey()))best(c.type,c.titre,c.annee).then(()=>{if(sCur===c&&sStep==='ask')sRender()})})}
 function sRender(){
   const p=pool();if(sStep==='ask')sCur=p[0]||null;
   const n=items.filter(i=>i.statut!=='ignore').length;
@@ -270,6 +273,7 @@ function sRender(){
       <button type="button" class="btn" data-a="fait">${READ(t)?'Oui, lu':'Oui, vu'}${t==='serie'||t==='manga'?' en entier':''}</button>
       ${t!=='film'?`<button type="button" class="btn alt" data-a="encours">${t==='serie'?'Je la regarde en ce moment':'Je suis en train de le lire'}</button>`:''}
       <div class="two"><button type="button" class="btn alt" data-a="avoir">${READ(t)?'À lire':'À voir'}</button><button type="button" class="btn alt" data-a="ignore">Pas pour moi</button></div>
+      <button type="button" class="btn alt" data-a="interesse">Ça m'intéresse, mais je ne ${READ(t)?'le lirai':'le verrai'} pas</button>
       <button type="button" class="lnk" data-a="skip">Je ne connais pas, passer</button></div>`;
   }else if(sStep==='prog'){
     qq=(t==='manga'?`<p class="sq">Tu en es à quel tome ?</p><div class="sin"><label>Dernier tome lu<input id="sto" type="number" min="1" inputmode="numeric" value="1"></label><label>Tomes parus<input id="stot" type="number" min="1" inputmode="numeric" value="${esc(c.tomes||'')}"></label></div>`
@@ -297,7 +301,7 @@ $('#scard').addEventListener('click',e=>{
   if(sStep==='saving')return;
   const a=b.dataset.a;
   if(a==='skip'){skipped.add(key(sCur.type,sCur.titre));saveSkip();sRender();return}
-  if(a==='avoir'||a==='ignore'){sSave(a,0);return}
+  if(a==='avoir'||a==='ignore'||a==='interesse'){sSave(a,0);return}
   if(a==='fait'){sTmp={};sStep='rate';sCur.st='fait';sRender();return}
   if(a==='encours'){sTmp={};sCur.st='encours';sStep='prog';sRender();return}
   if(a==='progok'){
@@ -314,7 +318,7 @@ let page=ls.get('dv-page',{film:0,serie:0,manga:0});
 $('#smore').addEventListener('click',async()=>{
   const btn=$('#smore');btn.disabled=true;btn.textContent='Je cherche des idées…';$('#serr').textContent='';
   const want=t=>sType==='tout'||sType===t;const found=[];
-  const liked=items.filter(i=>i.note>=4&&i.ext&&(i.ext.src==='tmdb'||i.ext.src==='anilist')&&want(i.type)).sort(()=>Math.random()-.5).slice(0,5);
+  const liked=items.filter(i=>(i.note>=4||i.statut==='interesse')&&i.ext&&(i.ext.src==='tmdb'||i.ext.src==='anilist')&&want(i.type)).sort(()=>Math.random()-.5).slice(0,5);
   try{
     for(const it of liked){
       if(it.ext.src==='tmdb'&&tmdbKey()){const k=it.ext.kind==='tv'?'tv':'movie';const d=await tmdb(`/${k}/${it.ext.id}/recommendations`);found.push(...d.results.slice(0,10).map(m=>fromTmdb(m,k)))}
