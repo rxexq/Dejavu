@@ -114,12 +114,20 @@ async function best(type,titre,annee){
 }
 
 /* ---------- liste ---------- */
-let fType='tout',fStat='tous',q='',tri='recent';
+let fType='tout',fStat='tous',q='',tri='recent',fGenre='',fNote='';
+/* genres : ceux trouvés sur TMDB / AniList, ou le genre choisi pour un spectacle */
+const genresOf=i=>i.type==='spectacle'?(i.sorte?[i.sorte]:[]):(i.inf&&Array.isArray(i.inf.g)?i.inf.g:[]);
+const noteOk=i=>!fNote||(fNote==='0'?!i.note:(i.note||0)>=+fNote);
+const added=i=>i.cree||i.maj||0;
 function view(){
   const nq=norm(q);
-  let v=items.filter(i=>i.statut!=='ignore'&&(fType==='tout'||i.type===fType)&&(fStat==='tous'||i.statut===fStat)&&(!nq||norm(i.titre).includes(nq)||norm(i.auteur).includes(nq)||norm(i.lieu).includes(nq)||norm(i.commentaire).includes(nq)));
-  if(tri==='titre')v.sort((a,b)=>norm(a.titre).localeCompare(norm(b.titre),'fr'));
-  else if(tri==='note')v.sort((a,b)=>(b.note||0)-(a.note||0)||norm(a.titre).localeCompare(norm(b.titre),'fr'));
+  let v=items.filter(i=>i.statut!=='ignore'&&(fType==='tout'||i.type===fType)&&(fStat==='tous'||i.statut===fStat)&&(!fGenre||genresOf(i).includes(fGenre))&&noteOk(i)&&(!nq||norm(i.titre).includes(nq)||norm(i.auteur).includes(nq)||norm(i.lieu).includes(nq)||norm(i.commentaire).includes(nq)));
+  const az=(a,b)=>norm(a.titre).localeCompare(norm(b.titre),'fr');
+  if(tri==='titre')v.sort(az);
+  else if(tri==='note')v.sort((a,b)=>(b.note||0)-(a.note||0)||az(a,b));
+  else if(tri==='notebas')v.sort((a,b)=>(a.note?0:1)-(b.note?0:1)||(a.note||0)-(b.note||0)||az(a,b));
+  else if(tri==='ajout')v.sort((a,b)=>added(b)-added(a)||az(a,b));
+  else if(tri==='annee')v.sort((a,b)=>String(b.annee||'').localeCompare(String(a.annee||''))||az(a,b));
   else v.sort((a,b)=>(a.statut==='encours'?0:1)-(b.statut==='encours'?0:1)||(b.date||'').localeCompare(a.date||'')||(b.maj||0)-(a.maj||0));
   return v;
 }
@@ -128,9 +136,10 @@ function render(){
   paintNew();
   const c=t=>items.filter(i=>i.type===t&&i.statut==='fait').length;
   $('#stats').innerHTML=`<span class="stat"><b>${c('film')}</b>films</span><span class="stat"><b>${c('serie')}</b>séries</span><span class="stat"><b>${c('livre')}</b>livres</span><span class="stat"><b>${c('manga')}</b>mangas</span><span class="stat"><b>${c('anime')}</b>animés</span><span class="stat"><b>${c('webtoon')}</b>webtoons</span><span class="stat"><b>${c('spectacle')}</b>spectacles</span>`;
+  paintGenres();
   const v=view();
   if(!items.filter(i=>i.statut!=='ignore').length){$('#list').innerHTML=`<div class="empty"><b>Ta liste est vide</b>Ouvre « Suggestions » en haut : je te propose des titres, tu dis si tu les as vus et tu les notes. Ou ajoute un titre avec « + Ajouter ».</div>`;return}
-  if(!v.length){$('#list').innerHTML=`<div class="empty"><b>Rien ici</b>Aucun titre ne correspond à ta recherche.</div>`;return}
+  if(!v.length){$('#list').innerHTML=`<div class="empty"><b>Rien ici</b>Aucun titre ne correspond à ta recherche ou à tes filtres.${fGenre||fNote?'<br><button type="button" class="lnk" id="nofilt">Enlever le genre et la note</button>':''}</div>`;return}
   $('#list').innerHTML=v.slice(0,shown).map(i=>{
     const meta=(i.type==='spectacle'?[i.sorte||TNAME.spectacle,i.auteur,i.lieu]:[TNAME[i.type],i.auteur,i.annee]).filter(Boolean).map(esc).join(' · ');
     const st=`<span class="pill ${esc(i.statut)}">${esc(sLabel(i.statut,i.type))}</span>`;
@@ -146,6 +155,16 @@ function render(){
   }).join('')+(v.length>shown?`<button class="iab" id="more">Afficher la suite (${v.length-shown})</button>`:'');
 }
 
+/* menu des genres : ceux présents dans l'onglet choisi, les plus fréquents d'abord */
+function paintGenres(){
+  const cnt=new Map();for(const i of items)if(i.statut!=='ignore'&&(fType==='tout'||i.type===fType))for(const g of genresOf(i))cnt.set(g,(cnt.get(g)||0)+1);
+  if(fGenre&&!cnt.has(fGenre))cnt.set(fGenre,0);
+  const l=[...cnt].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'fr'));
+  const h='<option value="">Tous les genres</option>'+l.map(([g,n])=>`<option value="${esc(g)}"${g===fGenre?' selected':''}>${esc(g)} (${n})</option>`).join('');
+  const el=$('#genre');if(el.dataset.h!==h){el.innerHTML=h;el.dataset.h=h}
+  el.disabled=!l.length;
+}
+
 /* compléter les affiches manquantes en arrière-plan */
 let filling=false;
 async function fillPosters(){
@@ -159,7 +178,37 @@ async function fillPosters(){
     const i=items.findIndex(x=>x.id===it.id);items[i]=upd;persist(true);render();
     await new Promise(r=>setTimeout(r,350));
   }
-  filling=false;checkNew(false);
+  filling=false;checkNew(false);fillInfo();
+}
+/* genres, durée et nombre d'épisodes (pour le tri, les filtres et les stats), une fois par titre */
+const GFR={'Adventure':'Aventure','Comedy':'Comédie','Drama':'Drame','Fantasy':'Fantastique','Horror':'Horreur','Mahou Shoujo':'Magical girl','Music':'Musique','Mystery':'Mystère','Psychological':'Psychologique','Sci-Fi':'Science-fiction','Science-Fiction':'Science-fiction','Slice of Life':'Tranche de vie','Sports':'Sport','Supernatural':'Surnaturel','Kids':'Enfants','Familial':'Famille','Action & Adventure':'Action & Aventure','War & Politics':'Guerre & Politique','Sci-Fi & Fantasy':'Science-fiction & Fantastique'};
+const frG=l=>[...new Set((l||[]).flatMap(g=>String(GFR[g]||g).split(/\s*&\s*/)).map(g=>GFR[g]||g).filter(g=>g&&g!=='Hentai'))];
+const infOk=i=>(i.ext&&(i.ext.src==='tmdb'||i.ext.src==='anilist')&&!i.inf&&!i.iTried&&i.statut!=='ignore');
+let infBusy=false;
+async function fillInfo(){
+  if(infBusy)return;infBusy=true;
+  const setInf=(id,inf)=>{const i=items.findIndex(x=>x.id===id);if(i<0)return;items[i]={...items[i],iTried:1,...(inf?{inf}:{})}};
+  try{
+    /* AniList : par paquets de 50 */
+    const al=items.filter(i=>infOk(i)&&i.ext.src==='anilist');
+    for(let k=0;k<al.length;k+=50){const part=al.slice(k,k+50),ids=[...new Set(part.map(i=>i.ext.id))];
+      try{const d=await anilist(`query($ids:[Int]){Page(perPage:50){media(id_in:$ids){id genres duration episodes}}}`,{ids});
+        const by=new Map(d.Page.media.map(m=>[m.id,m]));
+        for(const it of part){const m=by.get(it.ext.id);setInf(it.id,m?clean({g:frG(m.genres),d:m.duration||null,n:m.episodes||null}):null)}
+        persist(true);render();
+      }catch(e){break}
+      await new Promise(r=>setTimeout(r,800));
+    }
+    /* TMDB : un titre à la fois */
+    if(tmdbKey())for(const it of items.filter(i=>infOk(i)&&i.ext.src==='tmdb')){
+      try{const tv=it.ext.kind==='tv',d=await tmdb((tv?'/tv/':'/movie/')+it.ext.id);
+        setInf(it.id,clean(tv?{g:frG((d.genres||[]).map(x=>x.name)),d:(d.episode_run_time||[])[0]||null,n:d.number_of_episodes||null,s:(d.seasons||[]).filter(x=>x.season_number>0).map(x=>x.episode_count||0)}
+          :{g:frG((d.genres||[]).map(x=>x.name)),d:d.runtime||null}));
+        persist(true);render();
+      }catch(e){if(String(e.message)!=='tmdb 404')break;setInf(it.id,null);persist(true)}
+      await new Promise(r=>setTimeout(r,250));
+    }
+  }finally{infBusy=false}
 }
 
 /* ---------- toast ---------- */
@@ -235,9 +284,9 @@ $('#form').addEventListener('submit',e=>{
     tome:t==='manga'&&cur.statut!=='interesse'&&$('#fto').value!==''?Math.max(0,parseInt($('#fto').value)||0):null,tomes:t==='manga'&&$('#ftot').value?Math.max(1,parseInt($('#ftot').value)||1):null,
     chapitre:t==='webtoon'&&cur.statut!=='interesse'&&$('#fch').value!==''?Math.max(0,parseInt($('#fch').value)||0):null,chapitres:t==='webtoon'&&$('#fcht').value?Math.max(1,parseInt($('#fcht').value)||1):null,
     commentaire:$('#fcm').value.trim(),maj:Date.now()});
-  if(pick){data.poster=pick.poster||data.poster;data.ext=pick.ext;if(pick.nbSaisons)data.nbSaisons=pick.nbSaisons}
+  if(pick){if(xid(pick.ext)!==xid(data.ext)){delete data.inf;delete data.iTried}data.poster=pick.poster||data.poster;data.ext=pick.ext;if(pick.nbSaisons)data.nbSaisons=pick.nbSaisons}
   if(!sp){delete data.lieu;delete data.sorte}if(t!=='anime')delete data.episodes;
-  else if(ed&&(ed.titre!==titre||ed.type!==t)){delete data.poster;delete data.ext;delete data.pTried}
+  else if(ed&&(ed.titre!==titre||ed.type!==t)){delete data.poster;delete data.ext;delete data.pTried;delete data.inf;delete data.iTried}
   if(serie&&cur.statut==='encours'){data.saison=data.saison||1;data.episode=data.episode??0}
   if(ani&&cur.statut==='encours'){delete data.saison;data.episode=data.episode??0}
   put(data);close();toast(ed?'Modifié.':'Ajouté à ta liste.');if(ls.get(pk('dv-nvvu'),'')==='')ls.set(pk('dv-nvvu'),today());
@@ -249,6 +298,7 @@ $('#fdel').addEventListener('click',()=>{if(!ed)return;const keep={...ed};del(ed
 $('#list').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.id==='more'){shown+=60;render();return}
+  if(b.id==='nofilt'){fGenre='';fNote='';$('#fnote').value='';render();return}
   const id=b.dataset.id||b.dataset.ep||b.dataset.sa||b.dataset.tm||b.dataset.ae||b.dataset.ch;const it=items.find(i=>i.id===id);if(!it)return;
   if(b.dataset.id){openForm(it);return}
   if(b.dataset.tm){const nt=(it.tome||0)+1,fin=it.tomes&&nt>=it.tomes;put({...it,tome:nt,...(fin?{statut:'fait',date:today()}:{}),maj:Date.now()});toast(fin?`Tome ${nt} lu, terminé !`:`Tome ${nt} lu.`);return}
@@ -687,7 +737,9 @@ $('#gimp').addEventListener('change',async e=>{
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;fType=b.dataset.t;shown=60;document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
 document.querySelector('.chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;fStat=b.dataset.s;shown=60;document.querySelectorAll('.chips button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
 $('#q').addEventListener('input',e=>{q=e.target.value;shown=60;render()});
-$('#tri').addEventListener('change',e=>{tri=e.target.value;render()});
+$('#tri').addEventListener('change',e=>{tri=e.target.value;shown=60;render()});
+$('#genre').addEventListener('change',e=>{fGenre=e.target.value;shown=60;render()});
+$('#fnote').addEventListener('change',e=>{fNote=e.target.value;shown=60;render()});
 $('#add').addEventListener('click',()=>openForm(null));
 window.addEventListener('storage',e=>{if(e.key===IKEY()){items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];takeSnap();render()}});
 
@@ -697,7 +749,7 @@ $('#profil').addEventListener('click',e=>{const b=e.target.closest('button');if(
   profil=b.dataset.p;ls.set('dv-profil',profil);
   items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];takeSnap();
   skipped=new Set(ls.get(pk('dv-skip'),[]));sLast=null;sStep='ask';
-  q='';$('#q').value='';shown=60;paintProfil();render();fillPosters();checkNew(false);toast('Liste de '+profil+'.')});
+  q='';$('#q').value='';fGenre='';shown=60;paintProfil();render();fillPosters();checkNew(false);toast('Liste de '+profil+'.')});
 paintProfil();
 
 render();
