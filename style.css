@@ -181,3 +181,9 @@ button.stats{border:0;background:none;color:inherit;padding:0;text-align:start;w
 .dv.pick{background:light-dark(#fff6d6,#3a3018);border-radius:12px;padding:0 8px;margin:0 -8px}
 #dlist .nv{grid-template-columns:44px minmax(0,1fr) auto}
 #dlist .nv button{max-width:130px;white-space:normal;line-height:1.2;padding:4px 10px}
+.syn{text-align:start;border:1px solid var(--line);border-radius:12px;background:var(--card);margin-top:10px}
+.syn summary{cursor:pointer;padding:0 12px;min-height:40px;display:flex;align-items:center;font-weight:600;font-size:14px;list-style:none}
+.syn summary::-webkit-details-marker{display:none}
+.syn summary::after{content:"›";margin-left:auto;font-size:18px;transition:transform .15s}.syn[open] summary::after{transform:rotate(90deg)}
+.synt{padding:0 12px 10px;font-size:14px;line-height:1.5;max-height:40vh;overflow-y:auto}.synt p{margin:0 0 8px}
+#fsyn .syn{margin-top:0}#fsyn:empty{display:none}
