@@ -181,6 +181,20 @@
   <div class="sheet f">
     <h2>Réglages<button type="button" class="x" data-close aria-label="Fermer">×</button></h2>
     <div class="box">
+      <b>Synchro entre appareils</b>
+      <p id="gsync"></p>
+      <div id="gsoff" class="box" style="border:0;padding:0">
+        <a class="btn sec" href="https://github.com/settings/tokens/new?scopes=gist&amp;description=D%C3%A9j%C3%A0%20vu%20synchro" target="_blank" rel="noopener" style="display:grid;place-items:center;text-decoration:none">1. Créer ma clé sur GitHub</a>
+        <label>2. Colle la clé ici<input id="gtok" autocomplete="off" spellcheck="false" placeholder="ghp_…"></label>
+        <button type="button" class="btn" id="gtokok">3. Activer la synchro</button>
+      </div>
+      <p id="gtokmsg" class="warn"></p>
+      <div id="gson" class="box" style="border:0;padding:0">
+        <button type="button" class="btn sec" id="gsynclink">Envoyer le lien de connexion à mon autre appareil</button>
+        <div class="act"><button type="button" class="btn sec" id="gsyncnow">Synchroniser maintenant</button><button type="button" class="btn sec" id="gsyncoff">Arrêter ici</button></div>
+      </div>
+    </div>
+    <div class="box">
       <b>Sauvegarde</b>
       <p id="gsave">Ta liste est enregistrée dans ce navigateur. Télécharge une sauvegarde de temps en temps pour ne rien perdre.</p>
       <p id="gwarn" class="warn"></p>

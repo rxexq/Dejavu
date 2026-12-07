@@ -34,10 +34,25 @@ const xid=e=>e&&e.src&&e.id!=null?e.src+':'+(e.kind||'')+':'+e.id:'';
 /* profils : MLO garde les clés d'origine (aucune migration), PPI a les siennes */
 const PROFILS=['MLO','PPI'];
 let profil=ls.get('dv-profil','MLO');if(!PROFILS.includes(profil))profil='MLO';
-const pk=k=>profil==='MLO'?k:k+'-'+profil;
+const pkp=(p,k)=>p==='MLO'?k:k+'-'+p;
+const pk=k=>pkp(profil,k);
 const IKEY=()=>pk('dejavu-items');
 let items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];
-function persist(){if(!ls.set(IKEY(),items))toast('Impossible d\'enregistrer : la mémoire du navigateur est pleine.');ls.set('dv-lastsave',Date.now())}
+/* synchro : chaque titre modifié reçoit l'heure de sa modification (sy), chaque titre supprimé laisse une trace (dv-del) */
+const sig=it=>{const{sy,...r}=it;return JSON.stringify(r)};
+let snap=new Map();
+function takeSnap(){snap=new Map(items.map(x=>[x.id,sig(x)]))}
+takeSnap();
+function stamp(auto){
+  const now=Date.now(),seen=new Set();let ch=false;
+  items=items.map(it=>{seen.add(it.id);const s=sig(it);if(snap.get(it.id)===s)return it;snap.set(it.id,s);ch=true;return auto?it:{...it,sy:now}});
+  const dl=ls.get(pk('dv-del'),{});let dch=false;
+  for(const id of [...snap.keys()])if(!seen.has(id)){dl[id]=now;snap.delete(id);dch=true}
+  if(dch)ls.set(pk('dv-del'),dl);
+  return ch||dch;
+}
+/* auto : changement fait par le site lui-même (affiches), qui ne doit pas l'emporter sur une modification faite à la main */
+function persist(auto){const ch=stamp(auto);if(!ls.set(IKEY(),items))toast('Impossible d\'enregistrer : la mémoire du navigateur est pleine.');ls.set('dv-lastsave',Date.now());if(ch)syncSoon()}
 function put(it){const i=items.findIndex(x=>x.id===it.id);if(i>=0)items[i]=it;else items.push(it);persist();render()}
 function del(id){items=items.filter(x=>x.id!==id);persist();render()}
 function clean(o){const r={};for(const[k,v]of Object.entries(o))if(v!==''&&v!=null)r[k]=v;return r}
@@ -131,7 +146,7 @@ async function fillPosters(){
     const r=await best(it.type,it.titre,it.annee);
     const cur=items.find(x=>x.id===it.id);if(!cur)continue;
     const upd={...cur,pTried:1};if(r&&r.poster){upd.poster=r.poster;upd.ext=r.ext;if(cur.type==='manga'&&!cur.tomes&&r.tomes)upd.tomes=r.tomes;if(cur.type==='anime'&&!cur.episodes&&r.episodes)upd.episodes=r.episodes}
-    const i=items.findIndex(x=>x.id===it.id);items[i]=upd;persist();render();
+    const i=items.findIndex(x=>x.id===it.id);items[i]=upd;persist(true);render();
     await new Promise(r=>setTimeout(r,350));
   }
   filling=false;checkNew(false);
@@ -256,7 +271,7 @@ fillPosters();
 let sType='tout',sStep='ask',sCur=null,sTmp={},sLast=null;
 let extra=ls.get('dv-extra',[]);if(!Array.isArray(extra))extra=[];
 let skipped=new Set(ls.get(pk('dv-skip'),[]));
-const saveSkip=()=>ls.set(pk('dv-skip'),[...skipped]);
+const saveSkip=()=>{ls.set(pk('dv-skip'),[...skipped]);syncSoon()};
 const seed=SUGG.map((a,i)=>({type:wtype(a[0],a[1]),titre:a[1].replace(/\s*\(anime\)\s*$/i,''),annee:a[2],auteur:a[3],tomes:a[4]||null,r:((i*2654435761)>>>0)%1000})).sort((a,b)=>a.r-b.r);
 /* tout ce qui est déjà répondu (liste + titres passés), par titre et par identifiant TMDB/AniList */
 function taken(){
@@ -488,11 +503,126 @@ $('#nical').addEventListener('click',()=>{
   toast(`${n} sortie${n>1?'s':''} dans le fichier agenda. Ouvre-le pour les ajouter.`);
 });
 
+/* ---------- synchro entre appareils (Gist GitHub secret) ---------- */
+const GH='https://api.github.com',SF=p=>'dejavu-'+p+'.json',RF='dejavu-reglages.json';
+const stok=()=>ls.get('dv-sync-tok','');
+let syncing=false,again=false,sT=0,sLastRun=0;
+class SyncErr extends Error{constructor(c){super(c);this.code=c}}
+async function gh(path,opt={}){
+  let r;try{r=await fetch(GH+path,{...opt,cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+stok(),...(opt.body?{'Content-Type':'application/json'}:{})}})}catch(e){throw new SyncErr('reseau')}
+  if(r.status===401)throw new SyncErr('cle');
+  if(r.status===403||r.status===404)throw new SyncErr('h'+r.status);
+  if(!r.ok)throw new SyncErr('http');
+  return r.json();
+}
+async function fileText(f){if(!f)return'';if(!f.truncated)return f.content||'';const r=await fetch(f.raw_url,{cache:'no-store'});if(!r.ok)throw new SyncErr('http');return r.text()}
+const pj=t=>{try{return JSON.parse(t)}catch(e){return null}};
+async function findGist(){
+  for(let page=1;page<=10;page++){
+    const l=await gh('/gists?per_page=100&page='+page);
+    const g=l.find(x=>x.files&&x.files[RF]);if(g)return g.id;
+    if(l.length<100)return'';
+  }
+  return'';
+}
+/* garde la version la plus récente ; à égalité, la plus complète */
+function better(a,b){const d=(a.sy||0)-(b.sy||0)||(a.maj||a.cree||0)-(b.maj||b.cree||0)||sig(a).length-sig(b).length||(sig(a)>sig(b)?1:sig(a)<sig(b)?-1:0);return d>=0?a:b}
+const sameYear=(a,b)=>!a.annee||!b.annee||String(a.annee)===String(b.annee);
+function mergeItems(loc,rem,dl){
+  const out=new Map(),byKey=new Map();
+  const ok=it=>it&&typeof it==='object'&&it.id&&TNAME[it.type]&&typeof it.titre==='string';
+  for(const it of loc){if(!ok(it))continue;const o=out.get(it.id);out.set(it.id,o?better(it,o):it);if(it.statut!=='ignore')byKey.set(wkey(it.type,it.titre),it.id)}
+  for(const x of rem){if(!ok(x))continue;const it=x.poster&&!safeImg(x.poster)?{...x,poster:undefined}:x;
+    const o=out.get(it.id);if(o){out.set(it.id,better(it,o));continue}
+    /* même œuvre ajoutée séparément sur deux appareils : on n'en garde qu'une */
+    const k=wkey(it.type,it.titre),kid=byKey.get(k),ko=kid&&out.get(kid);
+    if(ko&&it.statut!=='ignore'&&ko.statut!=='ignore'&&sameYear(it,ko)){if(better(it,ko)===it){out.delete(kid);out.set(it.id,it);byKey.set(k,it.id)}continue}
+    out.set(it.id,it);
+  }
+  return [...out.values()].filter(it=>!(dl[it.id]&&dl[it.id]>=(it.sy||0)));
+}
+function mergeDel(a,b){const r={...a},lim=Date.now()-400*864e5;for(const[k,v]of Object.entries(b||{}))if(typeof v==='number'&&v>(r[k]||0))r[k]=v;for(const k in r)if(r[k]<lim)delete r[k];return r}
+function setSync(msg){ls.set('dv-sync-msg',msg);const e=$('#gsync');if(e)paintSync()}
+function syncSoon(){if(!stok())return;clearTimeout(sT);sT=setTimeout(()=>syncNow(),2500)}
+async function syncNow(manual){
+  if(!stok())return;
+  if(syncing){again=true;return}
+  syncing=true;clearTimeout(sT);sLastRun=Date.now();if(manual)setSync('Synchronisation en cours…');
+  try{
+    let gid=ls.get('dv-sync-gist',''),g=null;
+    if(gid){try{g=await gh('/gists/'+gid)}catch(e){if(e.code!=='h404')throw e;gid=''}}
+    if(!g){gid=await findGist();if(gid)g=await gh('/gists/'+gid)}
+    const rf=g&&g.files||{},texts={};
+    for(const f of [...PROFILS.map(SF),RF])texts[f]=await fileText(rf[f]);
+    const files={};let fresh=false;
+    for(const p of PROFILS){
+      const r=pj(texts[SF(p)])||{};
+      const cur=p===profil;
+      const loc=cur?items:(a=>Array.isArray(a)?a:[])(ls.get(pkp(p,'dejavu-items'),[]));
+      const dl=mergeDel(ls.get(pkp(p,'dv-del'),{}),r.del);
+      const merged=mergeItems(loc,Array.isArray(r.items)?r.items:[],dl);
+      const sk=[...new Set([...ls.get(pkp(p,'dv-skip'),[]),...(Array.isArray(r.skip)?r.skip:[])])];
+      const locSig=JSON.stringify(loc.map(sig).sort()),newSig=JSON.stringify(merged.map(sig).sort());
+      ls.set(pkp(p,'dv-del'),dl);ls.set(pkp(p,'dv-skip'),sk);
+      if(newSig!==locSig||merged.length!==loc.length){
+        if(!ls.set(pkp(p,'dejavu-items'),merged))throw new SyncErr('plein');
+        if(cur){items=merged;takeSnap();render();fresh=true}
+      }else if(cur)takeSnap();
+      if(cur){skipped=new Set(sk)}
+      const body=JSON.stringify({app:'dejavu',version:1,profil:p,items:merged,del:dl,skip:sk});
+      const remSig=JSON.stringify((Array.isArray(r.items)?r.items:[]).map(sig).sort());
+      if(remSig!==newSig||JSON.stringify(r.del||{})!==JSON.stringify(dl)||JSON.stringify(r.skip||[])!==JSON.stringify(sk))files[SF(p)]={content:body};
+    }
+    /* clé TMDB partagée : la plus récente gagne */
+    const rr=pj(texts[RF])||{},lt=ls.get('dv-tmdb-t',0),lk=ls.get('dv-tmdb','');
+    if(rr.tmdb&&((rr.t||0)>lt||!lk)&&rr.tmdb!==lk){ls.set('dv-tmdb',rr.tmdb);ls.set('dv-tmdb-t',rr.t||0);fresh=true}
+    else if((lk||lt)&&(lk!==(rr.tmdb||'')))files[RF]={content:JSON.stringify({app:'dejavu',tmdb:lk,t:lt})};
+    if(!g){
+      if(!files[RF])files[RF]={content:JSON.stringify({app:'dejavu',tmdb:lk,t:lt})};
+      const c=await gh('/gists',{method:'POST',body:JSON.stringify({description:'Déjà vu : synchro de la liste (ne pas supprimer)',public:false,files})});
+      gid=c.id;
+    }else if(Object.keys(files).length)await gh('/gists/'+gid,{method:'PATCH',body:JSON.stringify({files})});
+    ls.set('dv-sync-gist',gid);ls.set('dv-sync-at',Date.now());setSync('');
+    if(fresh){fillPosters();checkNew(false)}
+  }catch(e){
+    const c=e&&e.code;
+    setSync(c==='cle'?'La clé GitHub n\'est plus valable (expirée ou supprimée). Crée une nouvelle clé et colle-la ici.':c==='h403'||c==='h404'?'GitHub refuse l\'accès : vérifie que la clé a bien la case « gist » cochée.':c==='plein'?'La mémoire du navigateur est pleine : impossible de recevoir la liste.':'Pas de connexion pour l\'instant. Nouvel essai automatique plus tard.');
+    if(manual&&c==='cle')toast('Clé GitHub refusée.');
+  }finally{
+    syncing=false;
+    if(again){again=false;syncSoon()}
+  }
+}
+function paintSync(){
+  const on=!!stok(),at=ls.get('dv-sync-at',0),msg=ls.get('dv-sync-msg','');
+  $('#gsoff').classList.toggle('hide',on);$('#gson').classList.toggle('hide',!on);
+  $('#gsync').textContent=on?(msg||(at?'Activée. Les deux listes (MLO et PPI) sont à jour sur cet appareil depuis '+new Date(at).toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'.':'Activée.')):'Pour retrouver les mêmes listes (MLO et PPI) sur l\'ordi et le téléphone. Il faut une clé GitHub gratuite : à créer une seule fois, puis à mettre sur chaque appareil.';
+  $('#gsync').classList.toggle('warn',on&&!!msg);
+}
+async function connectSync(t){
+  t=String(t||'').trim();if(!t){$('#gtokmsg').textContent='Colle d\'abord la clé.';return}
+  ls.set('dv-sync-tok',t);ls.set('dv-sync-at',0);localStorage.removeItem('dv-sync-gist');$('#gtokmsg').textContent='Connexion…';
+  await syncNow(true);
+  const msg=ls.get('dv-sync-msg','');
+  if(!ls.get('dv-sync-at',0)){if(/clé|refuse/.test(msg)){localStorage.removeItem('dv-sync-tok')}$('#gtokmsg').textContent=msg||'La connexion n\'a pas marché.';paintSync();return}
+  $('#gtokmsg').textContent='';$('#gtok').value='';paintSync();toast('Synchro activée. Ta liste est enregistrée en ligne.');
+}
+$('#gtokok').addEventListener('click',()=>connectSync($('#gtok').value));
+$('#gsyncnow').addEventListener('click',async()=>{await syncNow(true);paintSync();if(!ls.get('dv-sync-msg',''))toast('Listes à jour.')});
+$('#gsyncoff').addEventListener('click',()=>{['dv-sync-tok','dv-sync-gist','dv-sync-at','dv-sync-msg'].forEach(k=>localStorage.removeItem(k));paintSync();toast('Synchro arrêtée sur cet appareil. La liste reste ici.')});
+$('#gsynclink').addEventListener('click',async()=>{
+  const u=location.origin+location.pathname+'#cle='+encodeURIComponent(stok());
+  if(navigator.share){try{await navigator.share({title:'Déjà vu',text:'Lien de connexion Déjà vu (garde-le pour toi)',url:u});return}catch(e){if(e&&e.name==='AbortError')return}}
+  try{await navigator.clipboard.writeText(u);toast('Lien copié. Envoie-le-toi (mail, message) et ouvre-le sur l\'autre appareil.')}catch(e){prompt('Copie ce lien et ouvre-le sur l\'autre appareil :',u)}
+});
+document.addEventListener('visibilitychange',()=>{if(!stok())return;if(document.visibilityState==='visible'){if(Date.now()-sLastRun>20000)syncNow()}else if(sT)syncNow()});
+window.addEventListener('online',()=>syncNow());
+
 /* ---------- réglages ---------- */
 function paintSettings(){
   $('#gtm').textContent=tmdbKey()?'La clé est en place : les affiches des films et séries s\'affichent.':'Sans clé TMDB, les films et séries n\'ont pas d\'affiche. Colle ici ta clé « API Key ».';
   $('#gkey').value=ls.get('dv-tmdb','');
-  const l=ls.get(pk('dv-lastexp'),0);$('#gsave').textContent='La liste de '+profil+' est enregistrée dans ce navigateur, sur cet appareil. '+(l?'Dernière sauvegarde téléchargée le '+new Date(l).toLocaleDateString('fr-FR')+'.':'Télécharge une sauvegarde de temps en temps pour ne rien perdre.');
+  const l=ls.get(pk('dv-lastexp'),0);$('#gsave').textContent=stok()?'La liste de '+profil+' est enregistrée sur cet appareil et en ligne (synchro activée). Tu peux quand même télécharger une sauvegarde.':'La liste de '+profil+' est enregistrée dans ce navigateur, sur cet appareil. '+(l?'Dernière sauvegarde téléchargée le '+new Date(l).toLocaleDateString('fr-FR')+'.':'Télécharge une sauvegarde de temps en temps pour ne rien perdre.');
 }
 async function paintStore(){
   const w=[];
@@ -501,8 +631,8 @@ async function paintStore(){
   try{if(navigator.storage&&navigator.storage.persisted&&!(await navigator.storage.persisted())&&!w.length)w.push('Ce navigateur peut effacer la liste s\'il manque de place. Télécharge une sauvegarde de temps en temps.')}catch(e){}
   $('#gwarn').textContent=w.join(' ');
 }
-$('#gear').addEventListener('click',()=>{paintSettings();paintStore();$('#gmsg').textContent='';$('#ovg').classList.add('on')});
-$('#gkeyok').addEventListener('click',()=>{const v=$('#gkey').value.trim();ls.set('dv-tmdb',v);pcache=Object.fromEntries(Object.entries(pcache).filter(([,v])=>v));ls.set('dv-pc',pcache);items=items.map(i=>({...i,pTried:undefined}));persist();paintSettings();toast(v?'Clé enregistrée.':'Clé retirée.');fillPosters()});
+$('#gear').addEventListener('click',()=>{paintSettings();paintSync();$('#gtokmsg').textContent='';paintStore();$('#gmsg').textContent='';$('#ovg').classList.add('on')});
+$('#gkeyok').addEventListener('click',()=>{const v=$('#gkey').value.trim();ls.set('dv-tmdb',v);ls.set('dv-tmdb-t',Date.now());syncSoon();pcache=Object.fromEntries(Object.entries(pcache).filter(([,v])=>v));ls.set('dv-pc',pcache);items=items.map(i=>({...i,pTried:undefined}));persist(true);paintSettings();toast(v?'Clé enregistrée.':'Clé retirée.');fillPosters()});
 $('#gexp').addEventListener('click',()=>{
   const blob=new Blob([JSON.stringify({app:'dejavu',version:1,profil,exporte:new Date().toISOString(),items},null,1)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='dejavu-'+profil+'-sauvegarde-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();
@@ -525,21 +655,25 @@ document.querySelector('.chips').addEventListener('click',e=>{const b=e.target.c
 $('#q').addEventListener('input',e=>{q=e.target.value;shown=60;render()});
 $('#tri').addEventListener('change',e=>{tri=e.target.value;render()});
 $('#add').addEventListener('click',()=>openForm(null));
-window.addEventListener('storage',e=>{if(e.key===IKEY()){items=ls.get(IKEY(),[]);render()}});
+window.addEventListener('storage',e=>{if(e.key===IKEY()){items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];takeSnap();render()}});
 
 /* ---------- changement de profil ---------- */
 function paintProfil(){$('#profil').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===profil));document.title='Déjà vu · '+profil}
 $('#profil').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.dataset.p===profil||!PROFILS.includes(b.dataset.p))return;
   profil=b.dataset.p;ls.set('dv-profil',profil);
-  items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];
+  items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];takeSnap();
   skipped=new Set(ls.get(pk('dv-skip'),[]));sLast=null;sStep='ask';
   q='';$('#q').value='';shown=60;paintProfil();render();fillPosters();checkNew(false);toast('Liste de '+profil+'.')});
 paintProfil();
 
 render();
-if(profil==='MLO'&&ls.get('dejavu-items',null)===null){fetch('depart.json').then(r=>r.ok?r.json():null).then(d=>{if(!d||!Array.isArray(d.items)||profil!=='MLO'||items.length)return;items=d.items.filter(x=>x&&x.titre&&TNAME[x.type]);persist();render();fillPosters()}).catch(()=>{})}
+if(profil==='MLO'&&ls.get('dejavu-items',null)===null){fetch('depart.json').then(r=>r.ok?r.json():null).then(d=>{if(!d||!Array.isArray(d.items)||profil!=='MLO'||items.length)return;items=d.items.filter(x=>x&&x.titre&&TNAME[x.type]);takeSnap();persist();render();fillPosters()}).catch(()=>{})}
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 if(ls.get(pk('dv-nvvu'),'')==='')ls.set(pk('dv-nvvu'),today());
 checkNew(false,true);
 fillPosters();
+/* lien de connexion envoyé depuis un autre appareil */
+function linkCle(){const m=location.hash.match(/^#cle=([^&]+)/);if(!m)return false;history.replaceState(null,'',location.pathname+location.search);connectSync(decodeURIComponent(m[1])).then(()=>{paintSettings();paintStore();paintSync();$('#ovg').classList.add('on')});return true}
+window.addEventListener('hashchange',linkCle);
+if(!linkCle()&&stok())syncNow();
 }
