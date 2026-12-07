@@ -508,7 +508,7 @@ $('#smore').addEventListener('click',async()=>{
 /* séries suivies = en cours ou vues, trouvées sur TMDB ; mangas = en cours ou lus, trouvés sur AniList */
 const dayOf=ts=>{if(!ts)return'';const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const tvOf=i=>i.type==='serie'&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='tmdb'&&i.ext.kind==='tv'&&i.ext.id;
-const mgOf=i=>i.type==='manga'&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='anilist'&&i.ext.id;
+const mgOf=i=>(i.type==='manga'||i.type==='webtoon')&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='anilist'&&i.ext.id;
 const anOf=i=>i.type==='anime'&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='anilist'&&i.ext.id;
 const FRESH=6*3600e3;
 let tvc=ls.get('dv-tv',{}),mgc=ls.get('dv-mg',{}),anc=ls.get('dv-an',{});
@@ -555,7 +555,12 @@ function computeNew(){
     }else if(anOf(it)){suivis++;const c=anc[it.ext.id];if(!c)continue;
       if(it.statut==='encours'&&c.last){const n=c.last.e-(it.episode||0);if(n>0)rows.push({it,a:c,n,d:c.last.d,fresh:!!lv&&!!c.last.d&&c.last.d>lv})}
       const all=(c.up||[]).filter(e=>e.d>=today());if(all.length)up.push({it,all});
-    }else if(mgOf(it)){suivis++;const m=mgc[it.ext.id];if(m&&m.v&&m.v>Math.max(it.tomes||0,it.tome||0))rows.push({it,m,n:-2,fresh:false})}
+    }else if(mgOf(it)){suivis++;const m=mgc[it.ext.id];if(!m)continue;
+      /* mangas : nouveau tome ; webtoons : nouveaux chapitres ; les deux : série terminée pendant ta lecture */
+      if(it.type==='manga'&&m.v&&m.v>Math.max(it.tomes||0,it.tome||0))rows.push({it,m,n:-2,d:m.vd||'',fresh:!!lv&&!!m.vd&&m.vd>lv});
+      else if(it.type==='webtoon'&&m.c&&m.c>Math.max(it.chapitres||0,it.chapitre||0))rows.push({it,m,n:-3,d:m.cd||'',fresh:!!lv&&!!m.cd&&m.cd>lv});
+      else if(it.statut==='encours'&&m.st==='FINISHED'&&m.fd&&!it.finOk)rows.push({it,m,n:-4,d:m.fd,fresh:!!lv&&m.fd>lv});
+    }
   }
   up.sort((a,b)=>a.all[0].d.localeCompare(b.all[0].d));
   rows.sort((a,b)=>(b.fresh-a.fresh)||(b.d||'').localeCompare(a.d||''));
@@ -573,29 +578,34 @@ async function checkNew(force,announce){
   const ids=[...new Set(items.filter(tvOf).map(i=>i.ext.id))];let fail=0;
   if(ids.length&&tmdbKey())for(const id of ids){try{await tvInfo(id,force)}catch(e){fail++}}
   const mids=[...new Set(items.filter(mgOf).map(i=>i.ext.id))].filter(id=>force||!mgc[id]||Date.now()-mgc[id].t>FRESH);
-  for(let k=0;k<mids.length;k+=50){try{const d=await anilist(`query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:MANGA){id volumes status}}}`,{ids:mids.slice(k,k+50)});
-    for(const m of d.Page.media)mgc[m.id]={t:Date.now(),v:m.volumes||0,st:m.status||''};ls.set('dv-mg',mgc)}catch(e){fail++}}
+  for(let k=0;k<mids.length;k+=50){try{const d=await anilist(`query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:MANGA){id volumes chapters status}}}`,{ids:mids.slice(k,k+50)});
+    /* on note le jour où un nouveau tome / chapitre / la fin apparaît, pour le signaler comme « Nouveau » */
+    for(const m of d.Page.media){const o=mgc[m.id]||{},v=m.volumes||0,c=m.chapters||0,st=m.status||'';
+      mgc[m.id]={t:Date.now(),v,c,st,vd:o.t&&v>(o.v||0)?today():o.vd||'',cd:o.t&&c>(o.c||0)?today():o.cd||'',fd:st==='FINISHED'&&o.t&&o.st&&o.st!=='FINISHED'?today():o.fd||''}}
+    ls.set('dv-mg',mgc)}catch(e){fail++}}
   const aids=[...new Set(items.filter(anOf).map(i=>i.ext.id))].filter(id=>force||!anc[id]||Date.now()-anc[id].t>FRESH);
   for(let k=0;k<aids.length;k+=50){try{await aniInfo(aids.slice(k,k+50))}catch(e){fail++}}
   nvBusy=false;paintNew();
   if(fail&&force)$('#nerr').textContent='Je n\'ai pas pu tout vérifier. Vérifie ta connexion et réessaie.';
   if(announce){const f=nv.rows.filter(r=>r.fresh);
-    if(f.length===1){const r=f[0];toast(`Nouvel épisode : ${r.it.titre} ${sxe((r.c||r.a).last)}`)}
-    else if(f.length>1)toast(`${f.length} titres ont de nouveaux épisodes. Ouvre « Nouveautés ».`)}
+    if(f.length===1){const r=f[0];toast(r.n===-2?`Nouveau tome : ${r.it.titre}, tome ${r.m.v}`:r.n===-3?`Nouveaux chapitres : ${r.it.titre}`:r.n===-4?`${r.it.titre} est terminé.`:`Nouvel épisode : ${r.it.titre} ${sxe((r.c||r.a).last)}`)}
+    else if(f.length>1)toast(`${f.length} titres ont du nouveau. Ouvre « Nouveautés ».`)}
 }
 const relDay=d=>{const[y,m,j]=d.split('-').map(Number);const n=Math.round((new Date(y,m-1,j)-new Date(new Date().toDateString()))/864e5);return n===0?'aujourd\'hui':n===1?'demain':n>1&&n<7?'dans '+n+' jours':''};
 const sxe=e=>e.s?`S${e.s}E${e.e}`:`épisode ${e.e}`;
 function nvThumb(it){const img=safeImg(it.poster);return `<span class="th">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:ICON[it.type]}</span>`}
 function paintNewList(){
   const {rows,up,suivis}=nv;let h='';
-  $('#nsub').textContent=suivis?`Je surveille ${suivis} titre${suivis>1?'s':''} : les séries, animés et mangas que tu as en cours ou déjà vus.`:'Mets une série ou un animé « En cours » ou « Vu » et je te dirai quand de nouveaux épisodes sortent.';
+  $('#nsub').textContent=suivis?`Je surveille ${suivis} titre${suivis>1?'s':''} : les séries, animés, mangas et webtoons que tu as en cours ou déjà finis.`:'Mets une série, un animé, un manga ou un webtoon « En cours » ou « Vu / Lu » et je te dirai quand il y a du nouveau.';
   if(!tmdbKey())h+='<p class="hint">Ajoute ta clé TMDB dans les réglages pour suivre les sorties des séries.</p>';
   h+='<div class="nsec">À voir</div>';
   h+=rows.length?rows.map(r=>{const it=r.it,id=esc(it.id);let txt,act;
     if(r.a){txt=`${r.n} épisode${r.n>1?'s':''} à voir · dernier sorti : épisode ${r.a.last.e}${r.a.last.d?', '+fmtDate(r.a.last.d):''} (au Japon)`;act=`<button data-nae="${id}">+1 épisode</button>`}
     else if(r.n>0){txt=`${r.n} épisode${r.n>1?'s':''} à voir · dernier sorti : ${sxe(r.c.last)}, ${fmtDate(r.c.last.d)}`;act=`<button data-nep="${id}">+1 épisode</button>`}
     else if(r.n===-1){txt=`Nouveaux épisodes depuis que tu l'as vue · ${sxe(r.c.last)}, ${fmtDate(r.c.last.d)}`;act=`<button data-nre="${id}">Reprendre</button>`}
-    else{txt=`Tome ${r.m.v} paru (selon AniList, date japonaise)`;act=`<button data-nok="${id}">Noté</button>`}
+    else if(r.n===-2){txt=`Tome ${r.m.v} paru (selon AniList, sortie japonaise)`;act=`<button data-nok="${id}">Noté</button>`}
+    else if(r.n===-3){const k=r.m.c-Math.max(it.chapitres||0,it.chapitre||0);txt=`${k} nouveau${k>1?'x':''} chapitre${k>1?'s':''}, jusqu'au chapitre ${r.m.c} (selon AniList)`;act=`<button data-nok="${id}">Noté</button>`}
+    else{txt=`La série est terminée${r.m.v?` : ${r.m.v} tome${r.m.v>1?'s':''} au total`:r.m.c?` : ${r.m.c} chapitres au total`:''}`;act=`<button data-nfin="${id}">Noté</button>`}
     return `<div class="nv">${nvThumb(it)}<div><b>${esc(it.titre)}</b><small>${r.fresh?'<span class="new">Nouveau · </span>':''}${esc(txt)}</small></div>${act}</div>`}).join(''):'<p class="hint">Rien de nouveau pour le moment.</p>';
   if(up.length){h+='<div class="nsec">Prochaines sorties</div>'+up.map(({it,all})=>{const e=all[0],rd=relDay(e.d);
     return `<div class="nv">${nvThumb(it)}<div><b>${esc(it.titre)}</b><small>${esc(sxe(e))} · ${esc(fmtDate(e.d))}${it.type==='anime'?' (au Japon)':''}${rd?' · '+esc(rd):''}${all.length>1?` · puis ${all.length-1} autre${all.length>2?'s':''}`:''}</small></div><span></span></div>`}).join('')}
@@ -604,12 +614,13 @@ function paintNewList(){
 $('#nopen').addEventListener('click',()=>{paintNewList();$('#ovn').classList.add('on');ls.set(pk('dv-nvvu'),today());checkNew(false)});
 $('#nrefresh').addEventListener('click',async()=>{const b=$('#nrefresh');b.disabled=true;b.textContent='Je vérifie…';await checkNew(true);b.disabled=false;b.textContent='Vérifier maintenant'});
 $('#nlist').addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b)return;const it=items.find(i=>i.id===(b.dataset.nep||b.dataset.nre||b.dataset.nok||b.dataset.nae));if(!it)return;
+  const b=e.target.closest('button');if(!b)return;const it=items.find(i=>i.id===(b.dataset.nep||b.dataset.nre||b.dataset.nok||b.dataset.nae||b.dataset.nfin));if(!it)return;
+  if(b.dataset.nfin){const m=mgc[it.ext.id]||{};put({...it,finOk:1,...(it.type==='manga'&&m.v?{tomes:m.v}:{}),...(it.type==='webtoon'&&m.c?{chapitres:m.c}:{}),maj:Date.now()});return}
   if(b.dataset.nae){aniPlus(it);return}
   if(b.dataset.nep){const c=tvc[it.ext.id],sa=it.saison||1,cnt=(c&&c.seasons.find(x=>x[0]===sa)||[0,0])[1];
     const nx=cnt&&(it.episode||0)>=cnt?{saison:sa+1,episode:1}:{episode:(it.episode||0)+1};put({...it,...nx,maj:Date.now()});toast(`${it.titre} : S${nx.saison||sa}E${nx.episode} vu.`);return}
   if(b.dataset.nre){const c=tvc[it.ext.id];put({...it,statut:'encours',saison:c.last.s,episode:0,maj:Date.now()});toast(`${it.titre} est en cours, saison ${c.last.s}. Corrige l'épisode si besoin.`);return}
-  const m=mgc[it.ext.id];if(m)put({...it,tomes:m.v,...(it.statut==='fait'?{statut:'encours'}:{}),maj:Date.now()});
+  const m=mgc[it.ext.id];if(m)put({...it,...(it.type==='webtoon'?{chapitres:m.c}:{tomes:m.v}),...(it.statut==='fait'?{statut:'encours'}:{}),maj:Date.now()});
 });
 /* fichier agenda (.ics) : un événement par épisode à venir, avec un rappel à 9 h */
 $('#nical').addEventListener('click',()=>{
