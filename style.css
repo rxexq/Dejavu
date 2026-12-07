@@ -18,7 +18,7 @@ h1{font:800 clamp(34px,8vw,48px)/1.05 Archivo,sans-serif;margin:0;letter-spacing
 .stats{display:flex;gap:8px;flex-wrap:wrap}
 .stat{background:rgba(255,255,255,.16);border-radius:12px;padding:6px 12px;font-size:14px;white-space:nowrap}
 .stat b{font:800 20px Archivo,sans-serif;margin-right:4px}
-.tabs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;background:var(--chip);border-radius:14px;padding:4px;margin:16px 0 10px}
+.tabs{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;background:var(--chip);border-radius:14px;padding:4px;margin:16px 0 10px}
 .tabs button{border:0;background:none;border-radius:10px;min-height:44px;font-weight:600;font-size:14px;padding:0 2px}
 .tabs button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .bar{display:flex;gap:8px}
@@ -31,7 +31,7 @@ h1{font:800 clamp(34px,8vw,48px)/1.05 Archivo,sans-serif;margin:0;letter-spacing
 .list{display:grid;gap:10px;margin-top:4px}
 .tk{display:grid;grid-template-columns:64px minmax(0,1fr);background:var(--card);border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.04);overflow:hidden;position:relative}
 .stub{display:grid;place-items:center;background:var(--red);color:#fff;position:relative}
-.stub.serie{background:#2f4bd8}.stub.manga{background:#e0157a}.stub.livre{background:#1d1a18}.stub.anime{background:#7a3fd6}.stub.spectacle{background:#0e8a6a}
+.stub.serie{background:#2f4bd8}.stub.manga{background:#e0157a}.stub.livre{background:#1d1a18}.stub.anime{background:#7a3fd6}.stub.spectacle{background:#0e8a6a}.stub.webtoon{background:#d9480f}
 @media(max-width:600px){.tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 :root[data-theme=dark] .stub.livre{background:#4a4440}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .stub.livre{background:#4a4440}}
@@ -100,7 +100,7 @@ h1{font:800 clamp(34px,8vw,48px)/1.05 Archivo,sans-serif;margin:0;letter-spacing
 .sg .seg button{font-size:14px;padding:0 6px}
 .scard{margin:14px 0 10px;border-radius:18px;overflow:hidden;background:var(--bg);border:1px solid var(--line)}
 .shead{display:flex;align-items:center;gap:10px;padding:10px 16px;color:#fff;background:var(--red);font-weight:600;font-size:14px}
-.shead.serie{background:#2f4bd8}.shead.livre{background:#1d1a18}.shead.manga{background:#e0157a}.shead.anime{background:#7a3fd6}.shead.spectacle{background:#0e8a6a}
+.shead.serie{background:#2f4bd8}.shead.livre{background:#1d1a18}.shead.manga{background:#e0157a}.shead.anime{background:#7a3fd6}.shead.spectacle{background:#0e8a6a}.shead.webtoon{background:#d9480f}
 .shead svg{width:20px;height:20px}
 .sbody{padding:18px 16px 20px;text-align:center}
 .stit{font:800 clamp(24px,6.5vw,32px)/1.1 Archivo,sans-serif;margin:0 0 6px;text-wrap:balance;overflow-wrap:anywhere}

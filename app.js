@@ -12,11 +12,12 @@ const ICON={
  manga:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6c-2-2-5-2.5-9-2v15c4-.5 7 0 9 2 2-2 5-2.5 9-2V4c-4-.5-7 0-9 2z"/><path d="M12 6v15"/></svg>',
  livre:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M19 19v2H6"/></svg>',
  anime:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 21h8"/><path d="M12 8.5l1 2.1 2.3.3-1.7 1.6.4 2.3-2-1.1-2 1.1.4-2.3-1.7-1.6 2.3-.3z"/></svg>',
+ webtoon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M9 6h6v4H9zM9 13h6v4H9z"/></svg>',
  spectacle:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18v3a4 4 0 0 1-4 4"/><path d="M3 4v3a4 4 0 0 0 4 4"/><path d="M7 11v9M17 11v9M3 20h18"/><circle cx="12" cy="15" r="2"/></svg>'};
-const TNAME={film:'Film',serie:'Série',livre:'Livre',manga:'Manga',anime:'Animé',spectacle:'Spectacle'};
+const TNAME={film:'Film',serie:'Série',livre:'Livre',manga:'Manga',anime:'Animé',webtoon:'Webtoon',spectacle:'Spectacle'};
 const NEEDKEY=t=>t==='film'||t==='serie';
 const SORTES=['Théâtre','Concert','Humour','Comédie musicale','Danse','Opéra','Cirque','Autre'];
-const READ=t=>t==='livre'||t==='manga';
+const READ=t=>t==='livre'||t==='manga'||t==='webtoon';
 const statsFor=t=>t==='film'?['fait','avoir','interesse','abandon']:t==='spectacle'?['fait','avoir','interesse']:['fait','encours','avoir','interesse','abandon'];
 /* statuts sans progression : rien vu ou lu pour l'instant */
 const NOPROG=s=>s==='avoir'||s==='interesse';
@@ -67,7 +68,7 @@ async function tmdb(path,params={}){
   for(const[a,b]of Object.entries(params))u.searchParams.set(a,b);
   const r=await fetch(u);if(!r.ok)throw new Error('tmdb '+r.status);return r.json();
 }
-const AFIELDS='id title{romaji english} coverImage{large} volumes status startDate{year} staff(perPage:2,sort:RELEVANCE){nodes{name{full}}}';
+const AFIELDS='id title{romaji english} coverImage{large} volumes chapters countryOfOrigin status startDate{year} staff(perPage:2,sort:RELEVANCE){nodes{name{full}}}';
 async function anilist(query,variables){
   const r=await fetch('https://graphql.anilist.co',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({query,variables})});
   if(!r.ok)throw new Error('anilist '+r.status);return (await r.json()).data;
@@ -76,11 +77,16 @@ const fromTmdb=(m,kind)=>({type:kind==='tv'?'serie':'film',titre:kind==='tv'?m.n
 const ANFIELDS='id title{romaji english} coverImage{large} episodes status startDate{year} studios(isMain:true){nodes{name}}';
 const fromAniA=m=>({type:'anime',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.studios&&m.studios.nodes||[]).map(n=>n.name).slice(0,2).join(', '),poster:m.coverImage&&m.coverImage.large||'',episodes:m.episodes||null,ext:{src:'anilist',id:m.id}});
 const fromAni=m=>({type:'manga',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.staff&&m.staff.nodes||[]).map(n=>n.name.full).join(', '),poster:m.coverImage&&m.coverImage.large||'',tomes:m.status==='FINISHED'&&m.volumes?m.volumes:null,ext:{src:'anilist',id:m.id}});
+/* webtoons : AniList les range avec les mangas, souvent venus de Corée (manhwa) ou de Chine (manhua) */
+const fromAniW=m=>({...fromAni(m),type:'webtoon',tomes:null,chapitres:m.chapters||null});
+const fromAniAny=m=>m.countryOfOrigin&&m.countryOfOrigin!=='JP'?fromAniW(m):fromAni(m);
 async function search(type,q){
   if(type==='film'){const d=await tmdb('/search/movie',{query:q,include_adult:'false'});return d.results.slice(0,8).map(m=>fromTmdb(m,'movie'))}
   if(type==='serie'){const d=await tmdb('/search/tv',{query:q,include_adult:'false'});return d.results.slice(0,8).map(m=>fromTmdb(m,'tv'))}
   if(type==='spectacle')return [];
   if(type==='anime'){const d=await anilist(`query($s:String){Page(perPage:8){media(search:$s,type:ANIME,sort:SEARCH_MATCH){${ANFIELDS}}}}`,{s:q});return d.Page.media.map(fromAniA)}
+  if(type==='webtoon'){const d=await anilist(`query($s:String){Page(perPage:8){media(search:$s,type:MANGA,sort:SEARCH_MATCH){${AFIELDS}}}}`,{s:q});
+    const l=d.Page.media,w=m=>m.countryOfOrigin==='JP'?1:0;return l.map((m,i)=>[m,i]).sort((a,b)=>w(a[0])-w(b[0])||a[1]-b[1]).map(x=>fromAniW(x[0]))}
   if(type==='manga'){const d=await anilist(`query($s:String){Page(perPage:8){media(search:$s,type:MANGA,sort:SEARCH_MATCH){${AFIELDS}}}}`,{s:q});return d.Page.media.map(fromAni)}
   const u=new URL('https://openlibrary.org/search.json');u.searchParams.set('q',q);u.searchParams.set('limit','8');u.searchParams.set('fields','key,title,author_name,first_publish_year,cover_i');
   const r=await fetch(u);if(!r.ok)throw new Error('ol');const d=await r.json();
@@ -99,7 +105,7 @@ async function best(type,titre,annee){
   let res=null;
   try{const q=titre.replace(/\s*\(anime\)\s*$/i,'');const l=await search(type==='serie'&&/\(anime\)/i.test(titre)?'serie':type,q);
     res=(annee&&l.find(x=>x.annee===String(annee)))||l.find(x=>x.poster)||l[0]||null;
-    if(res)res={poster:res.poster,ext:res.ext,tomes:res.tomes||null,episodes:res.episodes||null};
+    if(res)res={poster:res.poster,ext:res.ext,tomes:res.tomes||null,episodes:res.episodes||null,chapitres:res.chapitres||null};
   }catch(e){if(String(e.message)==='nokey')return null;return null}
   pcache[k]=res;ls.set('dv-pc',pcache);return res;
 }
@@ -118,7 +124,7 @@ let shown=60;
 function render(){
   paintNew();
   const c=t=>items.filter(i=>i.type===t&&i.statut==='fait').length;
-  $('#stats').innerHTML=`<span class="stat"><b>${c('film')}</b>films</span><span class="stat"><b>${c('serie')}</b>séries</span><span class="stat"><b>${c('livre')}</b>livres</span><span class="stat"><b>${c('manga')}</b>mangas</span><span class="stat"><b>${c('anime')}</b>animés</span><span class="stat"><b>${c('spectacle')}</b>spectacles</span>`;
+  $('#stats').innerHTML=`<span class="stat"><b>${c('film')}</b>films</span><span class="stat"><b>${c('serie')}</b>séries</span><span class="stat"><b>${c('livre')}</b>livres</span><span class="stat"><b>${c('manga')}</b>mangas</span><span class="stat"><b>${c('anime')}</b>animés</span><span class="stat"><b>${c('webtoon')}</b>webtoons</span><span class="stat"><b>${c('spectacle')}</b>spectacles</span>`;
   const v=view();
   if(!items.filter(i=>i.statut!=='ignore').length){$('#list').innerHTML=`<div class="empty"><b>Ta liste est vide</b>Ouvre « Suggestions » en haut : je te propose des titres, tu dis si tu les as vus et tu les notes. Ou ajoute un titre avec « + Ajouter ».</div>`;return}
   if(!v.length){$('#list').innerHTML=`<div class="empty"><b>Rien ici</b>Aucun titre ne correspond à ta recherche.</div>`;return}
@@ -129,10 +135,11 @@ function render(){
     const d=i.date?`<span>${esc(fmtDate(i.date))}</span>`:'';
     const ep=i.type==='serie'&&i.statut==='encours'?`<div class="ep"><span>Saison ${esc(i.saison||1)}${i.nbSaisons?'/'+esc(i.nbSaisons):''} · Épisode ${esc(i.episode||0)}</span><button data-ep="${esc(i.id)}">+1 épisode</button><button data-sa="${esc(i.id)}">Saison suivante</button></div>`:'';
     const tm=i.type==='manga'&&!NOPROG(i.statut)&&(i.tome||i.statut==='encours')?`<div class="ep"><span>Tome ${esc(i.tome||0)}${i.tomes?` / ${esc(i.tomes)}`:''}</span>${i.statut!=='encours'?'':`<button data-tm="${esc(i.id)}">+1 tome</button>`}</div>`:'';
+    const ch=i.type==='webtoon'&&!NOPROG(i.statut)&&(i.chapitre||i.statut==='encours')?`<div class="ep"><span>Chapitre ${esc(i.chapitre||0)}${i.chapitres?` / ${esc(i.chapitres)}`:''}</span>${i.statut!=='encours'?'':`<button data-ch="${esc(i.id)}">+1 chapitre</button>`}</div>`:'';
     const atot=i.episodes||(i.ext&&anc[i.ext.id]&&anc[i.ext.id].ep)||0;
     const ae=i.type==='anime'&&i.statut==='encours'?`<div class="ep"><span>Épisode ${esc(i.episode||0)}${atot?' / '+esc(atot):''}</span><button data-ae="${esc(i.id)}">+1 épisode</button></div>`:'';
     const img=safeImg(i.poster);const em=emoOf(i);
-    return `<article class="tk"><div class="stub ${esc(i.type)}">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:em?`<span class="em">${esc(em)}</span>`:ICON[i.type]||ICON.film}</div><div><button class="body" data-id="${esc(i.id)}"><p class="t">${esc(i.titre)}</p><div class="m">${meta}${st}${stars}${d}</div>${i.commentaire?`<div class="cm">${esc(i.commentaire)}</div>`:''}</button>${ep||tm||ae?`<div style="padding:0 14px 12px 18px">${ep}${tm}${ae}</div>`:''}</div></article>`;
+    return `<article class="tk"><div class="stub ${esc(i.type)}">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:em?`<span class="em">${esc(em)}</span>`:ICON[i.type]||ICON.film}</div><div><button class="body" data-id="${esc(i.id)}"><p class="t">${esc(i.titre)}</p><div class="m">${meta}${st}${stars}${d}</div>${i.commentaire?`<div class="cm">${esc(i.commentaire)}</div>`:''}</button>${ep||tm||ae||ch?`<div style="padding:0 14px 12px 18px">${ep}${tm}${ae}${ch}</div>`:''}</div></article>`;
   }).join('')+(v.length>shown?`<button class="iab" id="more">Afficher la suite (${v.length-shown})</button>`:'');
 }
 
@@ -145,7 +152,7 @@ async function fillPosters(){
     if(NEEDKEY(it.type)&&!tmdbKey())continue;
     const r=await best(it.type,it.titre,it.annee);
     const cur=items.find(x=>x.id===it.id);if(!cur)continue;
-    const upd={...cur,pTried:1};if(r&&r.poster){upd.poster=r.poster;upd.ext=r.ext;if(cur.type==='manga'&&!cur.tomes&&r.tomes)upd.tomes=r.tomes;if(cur.type==='anime'&&!cur.episodes&&r.episodes)upd.episodes=r.episodes}
+    const upd={...cur,pTried:1};if(r&&r.poster){upd.poster=r.poster;upd.ext=r.ext;if(cur.type==='manga'&&!cur.tomes&&r.tomes)upd.tomes=r.tomes;if(cur.type==='anime'&&!cur.episodes&&r.episodes)upd.episodes=r.episodes;if(cur.type==='webtoon'&&!cur.chapitres&&r.chapitres)upd.chapitres=r.chapitres}
     const i=items.findIndex(x=>x.id===it.id);items[i]=upd;persist(true);render();
     await new Promise(r=>setTimeout(r,350));
   }
@@ -168,7 +175,7 @@ $('#frate').addEventListener('click',e=>{const b=e.target.closest('button');if(b
 function paintForm(){
   const t=cur.type;
   $('#ftype').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===t));
-  $('#lauteur').textContent=t==='manga'?'Mangaka':t==='livre'?'Auteur·ice':t==='anime'?'Studio':t==='spectacle'?'Artiste, troupe':(t==='serie'?'Créateur·ice':'Réalisateur·ice');
+  $('#lauteur').textContent=t==='manga'?'Mangaka':t==='livre'||t==='webtoon'?'Auteur·ice':t==='anime'?'Studio':t==='spectacle'?'Artiste, troupe':(t==='serie'?'Créateur·ice':'Réalisateur·ice');
   const sp=t==='spectacle';$('#lan').classList.toggle('hide',sp);$('#llieu').classList.toggle('hide',!sp);$('#fsortew').classList.toggle('hide',!sp);
   $('#ftit').placeholder=sp?'Nom du spectacle':'Tape un titre, je le cherche';
   if(sp)seg($('#fsorte'),SORTES.map(x=>[x,x]),cur.sorte||'',v=>{cur.sorte=v});
@@ -177,6 +184,7 @@ function paintForm(){
   seg($('#fstat'),statsFor(t).map(s=>[s,sLabel(s,t)]),cur.statut,v=>{cur.statut=v;if(v==='fait'&&!$('#fdate').value)$('#fdate').value=today();paintForm()});
   $('#fep').classList.toggle('hide',!(t==='serie'&&!NOPROG(cur.statut)));
   $('#ftome').classList.toggle('hide',t!=='manga'||cur.statut==='interesse');
+  $('#fchap').classList.toggle('hide',t!=='webtoon'||cur.statut==='interesse');
   $('#fint').classList.toggle('hide',cur.statut!=='interesse');
   $('#ldate').textContent=cur.statut==='encours'?'Commencé le':cur.statut==='interesse'?'Noté le':sp&&cur.statut==='avoir'?'Date du spectacle':(READ(t)?'Lu le':'Vu le');
   dupCheck();
@@ -196,7 +204,7 @@ $('#ftit').addEventListener('input',()=>{
 });
 $('#fres').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;const r=(window._res||[])[+b.dataset.ix];if(!r)return;
-  pick=r;$('#ftit').value=r.titre;$('#fan').value=r.annee||'';if(r.auteur)$('#faut').value=r.auteur;if(r.tomes)$('#ftot').value=r.tomes;if(r.episodes)$('#faet').value=r.episodes;
+  pick=r;$('#ftit').value=r.titre;$('#fan').value=r.annee||'';if(r.auteur)$('#faut').value=r.auteur;if(r.tomes)$('#ftot').value=r.tomes;if(r.chapitres)$('#fcht').value=r.chapitres;if(r.episodes)$('#faet').value=r.episodes;
   $('#fres').innerHTML='';dupCheck();
   const d=await details(r);if(pick!==r)return;Object.assign(pick,d);if(d.auteur&&!$('#faut').value)$('#faut').value=d.auteur;
 });
@@ -206,7 +214,7 @@ function openForm(it){
   cur=it?{...it}:{type:fType==='tout'?'film':fType,statut:'fait',note:0};
   $('#ftitle').textContent=it?'Modifier':'Ajouter';
   $('#ftit').value=cur.titre||'';$('#faut').value=cur.auteur||'';$('#fan').value=cur.annee||'';
-  $('#fsa').value=cur.saison||'';$('#fepi').value=cur.episode??'';$('#fto').value=cur.tome??'';$('#ftot').value=cur.tomes||'';$('#fae').value=cur.type==='anime'?(cur.episode??''):'';$('#faet').value=cur.episodes||'';$('#flieu').value=cur.lieu||'';
+  $('#fsa').value=cur.saison||'';$('#fepi').value=cur.episode??'';$('#fto').value=cur.tome??'';$('#ftot').value=cur.tomes||'';$('#fae').value=cur.type==='anime'?(cur.episode??''):'';$('#faet').value=cur.episodes||'';$('#fch').value=cur.chapitre??'';$('#fcht').value=cur.chapitres||'';$('#flieu').value=cur.lieu||'';
   $('#fdate').value=it?(cur.date||''):today();$('#fcm').value=cur.commentaire||'';$('#fres').innerHTML='';
   $('#ferr').textContent='';$('#fdel').classList.toggle('hide',!it);
   setRate(cur.note||0);paintForm();
@@ -222,6 +230,7 @@ $('#form').addEventListener('submit',e=>{
     saison:serie&&$('#fsa').value?Math.max(1,parseInt($('#fsa').value)||1):null,episode:serie&&$('#fepi').value!==''?Math.max(0,parseInt($('#fepi').value)||0):ani&&$('#fae').value!==''?Math.max(0,parseInt($('#fae').value)||0):null,
     episodes:t==='anime'&&$('#faet').value?Math.max(1,parseInt($('#faet').value)||1):null,lieu:sp?$('#flieu').value.trim():null,sorte:sp?cur.sorte||null:null,
     tome:t==='manga'&&cur.statut!=='interesse'&&$('#fto').value!==''?Math.max(0,parseInt($('#fto').value)||0):null,tomes:t==='manga'&&$('#ftot').value?Math.max(1,parseInt($('#ftot').value)||1):null,
+    chapitre:t==='webtoon'&&cur.statut!=='interesse'&&$('#fch').value!==''?Math.max(0,parseInt($('#fch').value)||0):null,chapitres:t==='webtoon'&&$('#fcht').value?Math.max(1,parseInt($('#fcht').value)||1):null,
     commentaire:$('#fcm').value.trim(),maj:Date.now()});
   if(pick){data.poster=pick.poster||data.poster;data.ext=pick.ext;if(pick.nbSaisons)data.nbSaisons=pick.nbSaisons}
   if(!sp){delete data.lieu;delete data.sorte}if(t!=='anime')delete data.episodes;
@@ -237,10 +246,11 @@ $('#fdel').addEventListener('click',()=>{if(!ed)return;const keep={...ed};del(ed
 $('#list').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.id==='more'){shown+=60;render();return}
-  const id=b.dataset.id||b.dataset.ep||b.dataset.sa||b.dataset.tm||b.dataset.ae;const it=items.find(i=>i.id===id);if(!it)return;
+  const id=b.dataset.id||b.dataset.ep||b.dataset.sa||b.dataset.tm||b.dataset.ae||b.dataset.ch;const it=items.find(i=>i.id===id);if(!it)return;
   if(b.dataset.id){openForm(it);return}
   if(b.dataset.tm){const nt=(it.tome||0)+1,fin=it.tomes&&nt>=it.tomes;put({...it,tome:nt,...(fin?{statut:'fait',date:today()}:{}),maj:Date.now()});toast(fin?`Tome ${nt} lu, terminé !`:`Tome ${nt} lu.`);return}
   if(b.dataset.ae){aniPlus(it);return}
+  if(b.dataset.ch){const n=(it.chapitre||0)+1,fin=it.chapitres&&n>=it.chapitres;put({...it,chapitre:n,...(fin?{statut:'fait',date:today()}:{}),maj:Date.now()});toast(fin?`Chapitre ${n} lu, terminé !`:`${it.titre} : chapitre ${n} lu.`);return}
   if(b.dataset.ep){put({...it,episode:(it.episode||0)+1,maj:Date.now()});toast(`Épisode ${(it.episode||0)+1} vu.`);return}
   put({...it,saison:(it.saison||1)+1,episode:0,maj:Date.now()});toast(`Saison ${(it.saison||1)+1} commencée.`);
 });
@@ -250,7 +260,7 @@ function aniPlus(it){const n=(it.episode||0)+1,tot=it.episodes||(it.ext&&anc[it.
 
 /* ---------- ajout en lot ---------- */
 let bT='film',bS='fait';
-function paintBulk(){$('#btype').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===bT));if(!statsFor(bT).includes(bS))bS='fait';seg($('#bstat'),statsFor(bT).map(s=>[s,sLabel(s,bT)]),bS,v=>{bS=v})}
+function paintBulk(){$('#btype').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===bT));if(!statsFor(bT).includes(bS))bS='fait';seg($('#bstat'),statsFor(bT).map(s=>[s,sLabel(s,bT)]),bS,v=>{bS=v});$('#bwt').classList.toggle('hide',bT!=='webtoon')}
 $('#btype').addEventListener('click',e=>{const b=e.target.closest('button');if(b){bT=b.dataset.v;paintBulk()}});
 $('#bulk').addEventListener('click',()=>{bT=fType==='tout'?'film':fType;paintBulk();$('#berr').textContent='';$('#ovb').classList.add('on');setTimeout(()=>$('#btxt').focus(),60)});
 $('#bform').addEventListener('submit',e=>{
@@ -258,9 +268,12 @@ $('#bform').addEventListener('submit',e=>{
   const lines=$('#btxt').value.split('\n').map(l=>l.trim()).filter(Boolean);
   if(!lines.length){$('#berr').textContent='Écris au moins un titre.';return}
   const have=new Set(items.filter(i=>i.type===bT).map(i=>norm(i.titre)));let n=0,skip=0;
-  for(const l of lines){const m=l.match(/^(.*?)\s*\((\d{4})\)\s*$/);const titre=(m?m[1]:l).trim();
+  for(const l0 of lines){
+    /* webtoons : « Titre - 120 » = j'en suis au chapitre 120 */
+    const c=bT==='webtoon'&&l0.match(/^(.*?)\s+[-–—:]\s*(?:ch(?:ap(?:itre)?)?\.?\s*)?(\d{1,5})\s*$/i);const l=c?c[1]:l0;
+    const m=l.match(/^(.*?)\s*\((\d{4})\)\s*$/);const titre=(m?m[1]:l).trim();
     if(!titre||have.has(norm(titre))){skip++;continue}
-    items.push(clean({id:uid(),type:bT,titre,annee:m?m[2]:'',statut:bS,note:0,cree:Date.now(),maj:Date.now()}));have.add(norm(titre));n++}
+    items.push(clean({id:uid(),type:bT,titre,annee:m?m[2]:'',statut:bS,note:0,chapitre:c&&!NOPROG(bS)?parseInt(c[2]):null,cree:Date.now(),maj:Date.now()}));have.add(norm(titre));n++}
   persist();render();$('#btxt').value='';close();
   toast(`${n} titre${n>1?'s':''} ajouté${n>1?'s':''}${skip?`, ${skip} déjà présent${skip>1?'s':''}`:''}. Je cherche les affiches.`);if(ls.get(pk('dv-nvvu'),'')==='')ls.set(pk('dv-nvvu'),today());
 checkNew(false,true);
@@ -303,13 +316,14 @@ function sRender(){
   let qq='';
   if(sStep==='ask'){
     qq=`<p class="sq">Tu ${READ(t)?"l'as lu":"l'as vu"} ?</p><div class="sacts">
-      <button type="button" class="btn" data-a="fait">${READ(t)?'Oui, lu':'Oui, vu'}${t==='serie'||t==='manga'||t==='anime'?' en entier':''}</button>
+      <button type="button" class="btn" data-a="fait">${READ(t)?'Oui, lu':'Oui, vu'}${t==='serie'||t==='manga'||t==='anime'||t==='webtoon'?' en entier':''}</button>
       ${t!=='film'?`<button type="button" class="btn alt" data-a="encours">${t==='serie'?'Je la regarde en ce moment':t==='anime'?'Je le regarde en ce moment':'Je suis en train de le lire'}</button>`:''}
       <div class="two"><button type="button" class="btn alt" data-a="avoir">${READ(t)?'À lire':'À voir'}</button><button type="button" class="btn alt" data-a="ignore">Pas pour moi</button></div>
       <button type="button" class="btn alt" data-a="interesse">Ça m'intéresse, mais je ne ${READ(t)?'le lirai':'le verrai'} pas</button>
       <button type="button" class="lnk" data-a="skip">Je ne connais pas, passer</button></div>`;
   }else if(sStep==='prog'){
-    qq=(t==='manga'?`<p class="sq">Tu en es à quel tome ?</p><div class="sin"><label>Dernier tome lu<input id="sto" type="number" min="1" inputmode="numeric" value="1"></label><label>Tomes parus<input id="stot" type="number" min="1" inputmode="numeric" value="${esc(c.tomes||'')}"></label></div>`
+    qq=(t==='webtoon'?`<p class="sq">Tu en es à quel chapitre ?</p><div class="sin"><label>Dernier chapitre lu<input id="sch" type="number" min="1" inputmode="numeric" value="1"></label></div>`
+      :t==='manga'?`<p class="sq">Tu en es à quel tome ?</p><div class="sin"><label>Dernier tome lu<input id="sto" type="number" min="1" inputmode="numeric" value="1"></label><label>Tomes parus<input id="stot" type="number" min="1" inputmode="numeric" value="${esc(c.tomes||'')}"></label></div>`
       :t==='anime'?`<p class="sq">Tu en es où ?</p><div class="sin"><label>Épisode<input id="sepi" type="number" min="0" inputmode="numeric" value="1"></label></div>`
       :`<p class="sq">Tu en es où ?</p><div class="sin"><label>Saison<input id="ssa" type="number" min="1" inputmode="numeric" value="1"></label><label>Épisode<input id="sepi" type="number" min="0" inputmode="numeric" value="1"></label></div>`)
       +`<div class="sacts" style="margin-top:10px"><button type="button" class="btn" data-a="progok">Continuer</button></div>`;
@@ -326,6 +340,8 @@ function sSave(statut,note){
   const tomes=c.tomes||pc.tomes;
   if(c.type==='manga'&&tomes&&data.tomes==null)data.tomes=tomes;
   if(c.type==='manga'&&statut==='fait'&&data.tomes&&data.tome==null)data.tome=data.tomes;
+  const chs=c.chapitres||pc.chapitres;if(c.type==='webtoon'&&chs&&data.chapitres==null)data.chapitres=chs;
+  if(c.type==='webtoon'&&statut==='fait'&&data.chapitres&&data.chapitre==null)data.chapitre=data.chapitres;
   const eps=c.episodes||pc.episodes;if(c.type==='anime'&&eps&&data.episodes==null)data.episodes=eps;
   sStep='ask';sTmp={};put(data);sLast={id:data.id,titre:c.titre};sRender();
 }
@@ -340,7 +356,8 @@ $('#scard').addEventListener('click',e=>{
   if(a==='fait'){sTmp={};sStep='rate';sCur.st='fait';sRender();return}
   if(a==='encours'){sTmp={};sCur.st='encours';sStep='prog';sRender();return}
   if(a==='progok'){
-    if(sCur.type==='manga'){const v=parseInt($('#sto').value),tt=parseInt($('#stot').value);sTmp={tome:Math.max(0,v||0)};if(tt>0)sTmp.tomes=tt}
+    if(sCur.type==='webtoon')sTmp={chapitre:Math.max(0,parseInt($('#sch').value)||0)};
+    else if(sCur.type==='manga'){const v=parseInt($('#sto').value),tt=parseInt($('#stot').value);sTmp={tome:Math.max(0,v||0)};if(tt>0)sTmp.tomes=tt}
     else if(sCur.type==='anime')sTmp={episode:Math.max(0,parseInt($('#sepi').value)||0)};
     else sTmp={saison:Math.max(1,parseInt($('#ssa').value)||1),episode:Math.max(0,parseInt($('#sepi').value)||0)};
     sStep='rate';sRender();return}
@@ -359,13 +376,14 @@ $('#smore').addEventListener('click',async()=>{
     for(const it of liked){
       if(it.ext.src==='tmdb'&&tmdbKey()){const k=it.ext.kind==='tv'?'tv':'movie';const d=await tmdb(`/${k}/${it.ext.id}/recommendations`);found.push(...d.results.slice(0,10).map(m=>fromTmdb(m,k)))}
       if(it.ext.src==='anilist'){const d=await anilist(`query($id:Int){Media(id:$id){recommendations(perPage:10,sort:RATING_DESC){nodes{mediaRecommendation{${AFIELDS} type}}}}}`,{id:it.ext.id});
-        const an=it.type==='anime';found.push(...d.Media.recommendations.nodes.map(n=>n.mediaRecommendation).filter(m=>m&&m.type===(an?'ANIME':'MANGA')).map(an?fromAniA:fromAni))}
+        const an=it.type==='anime';found.push(...d.Media.recommendations.nodes.map(n=>n.mediaRecommendation).filter(m=>m&&m.type===(an?'ANIME':'MANGA')).map(an?fromAniA:fromAniAny).filter(x=>want(x.type)))}
     }
     if(found.length<10){
       if(want('film')&&tmdbKey()){page.film++;const d=await tmdb('/movie/top_rated',{page:page.film,region:'FR'});found.push(...d.results.map(m=>fromTmdb(m,'movie')))}
       if(want('serie')&&tmdbKey()){page.serie++;const d=await tmdb('/tv/top_rated',{page:page.serie});found.push(...d.results.map(m=>fromTmdb(m,'tv')))}
       if(want('anime')){page.anime=(page.anime||0)+1;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:ANIME,sort:POPULARITY_DESC){${ANFIELDS}}}}`,{p:page.anime});found.push(...d.Page.media.map(fromAniA))}
-      if(want('manga')){page.manga++;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:MANGA,sort:POPULARITY_DESC){${AFIELDS}}}}`,{p:page.manga});found.push(...d.Page.media.map(fromAni))}
+      if(want('manga')){page.manga++;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:MANGA,countryOfOrigin:JP,sort:POPULARITY_DESC){${AFIELDS}}}}`,{p:page.manga});found.push(...d.Page.media.map(fromAni))}
+      if(want('webtoon')){page.webtoon=(page.webtoon||0)+1;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:MANGA,countryOfOrigin:KR,sort:POPULARITY_DESC){${AFIELDS}}}}`,{p:page.webtoon});found.push(...d.Page.media.map(fromAniW))}
       ls.set('dv-page',page);
     }
     /* on ne garde que les idées vraiment nouvelles : ni déjà proposées, ni déjà dans ta liste, ni passées */

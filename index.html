@@ -44,6 +44,7 @@
     <button data-t="livre" aria-pressed="false">Livres</button>
     <button data-t="manga" aria-pressed="false">Mangas</button>
     <button data-t="anime" aria-pressed="false">Animés</button>
+    <button data-t="webtoon" aria-pressed="false">Webtoons</button>
     <button data-t="spectacle" aria-pressed="false">Spectacles</button>
   </div>
   <div class="bar">
@@ -79,6 +80,7 @@
       <button type="button" data-v="livre">Livre</button>
       <button type="button" data-v="manga">Manga</button>
       <button type="button" data-v="anime">Animé</button>
+      <button type="button" data-v="webtoon">Webtoon</button>
       <button type="button" data-v="spectacle">Spectacle</button>
     </div>
     <label>Titre<input id="ftit" required autocomplete="off" placeholder="Tape un titre, je le cherche"></label>
@@ -105,6 +107,10 @@
     <div class="row" id="ftome">
       <label>Dernier tome lu<input id="fto" type="number" min="0" inputmode="numeric"></label>
       <label>Tomes parus<input id="ftot" type="number" min="1" inputmode="numeric"></label>
+    </div>
+    <div class="row" id="fchap">
+      <label>Dernier chapitre lu<input id="fch" type="number" min="0" inputmode="numeric"></label>
+      <label>Chapitres parus<input id="fcht" type="number" min="1" inputmode="numeric"></label>
     </div>
     <div class="row" id="fani">
       <label>Dernier épisode vu<input id="fae" type="number" min="0" inputmode="numeric"></label>
@@ -133,11 +139,13 @@
       <button type="button" data-v="livre">Livres</button>
       <button type="button" data-v="manga">Mangas</button>
       <button type="button" data-v="anime">Animés</button>
+      <button type="button" data-v="webtoon">Webtoons</button>
       <button type="button" data-v="spectacle">Spectacles</button>
     </div>
     <div class="seg" id="bstat" role="group" aria-label="Statut"></div>
     <label>Un titre par ligne
       <span class="hint">Tu peux ajouter l'année entre parenthèses, par exemple « Amélie Poulain (2001) ». Je cherche l'affiche de chacun.</span>
+      <span class="hint hide" id="bwt">Pour les webtoons, tu peux ajouter le chapitre où tu en es après un tiret, par exemple « Solo Leveling - 120 ».</span>
       <textarea id="btxt" style="min-height:180px"></textarea></label>
     <div class="warn" id="berr"></div>
     <div class="act"><button type="submit" class="btn" id="bsave">Ajouter à ma liste</button></div>
@@ -154,6 +162,7 @@
       <button type="button" data-v="livre" aria-pressed="false">Livres</button>
       <button type="button" data-v="manga" aria-pressed="false">Mangas</button>
       <button type="button" data-v="anime" aria-pressed="false">Animés</button>
+      <button type="button" data-v="webtoon" aria-pressed="false">Webtoons</button>
     </div>
     <div id="scard"></div>
     <div class="hint" id="sfoot" style="text-align:center"></div>
@@ -208,7 +217,7 @@
       <label>Clé API TMDB<input id="gkey" autocomplete="off" spellcheck="false"></label>
       <button type="button" class="btn sec" id="gkeyok">Enregistrer la clé</button>
     </div>
-    <p class="hint">Affiches et informations : TMDB (films et séries, ce site utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB), AniList (mangas et animés), Open Library (livres).</p>
+    <p class="hint">Affiches et informations : TMDB (films et séries, ce site utilise l'API TMDB mais n'est ni approuvé ni certifié par TMDB), AniList (mangas, webtoons et animés), Open Library (livres).</p>
   </div>
 </div>
 
