@@ -729,6 +729,70 @@ $('#dpick').addEventListener('click',()=>{
 });
 $('#dopen').addEventListener('click',()=>{dPicked='';paintDuo();$('#ovd').classList.add('on')});
 
+/* ---------- calendrier de la semaine : épisodes d'animés, nouvelles séries, films au cinéma ---------- */
+let wkOff=0,wkType='tout';const wkCache={};
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function weekStart(off){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7)+7*off);return d}
+const JOURS=['lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'];
+/* déjà dans ma liste ? (même fiche TMDB / AniList ou même titre) */
+function inList(x){const e=xid(x.ext);return items.find(i=>i.statut!=='ignore'&&((e&&xid(i.ext)===e)||wkey(i.type,i.titre)===wkey(x.type,x.titre)))}
+async function weekData(off){
+  const a=weekStart(off),b=new Date(a);b.setDate(b.getDate()+7);const from=ymd(a),to=ymd(new Date(b-1));
+  const k=from;if(wkCache[k])return wkCache[k];
+  const r={ani:[],serie:[],film:[],errs:0,nokey:!tmdbKey()};
+  /* animés : tous les épisodes diffusés au Japon cette semaine, les plus suivis */
+  try{for(let p=1;p<=4;p++){const d=await anilist(`query($a:Int,$b:Int,$p:Int){Page(page:$p,perPage:50){pageInfo{hasNextPage} airingSchedules(airingAt_greater:$a,airingAt_lesser:$b,sort:TIME){episode airingAt media{${ANFIELDS} popularity isAdult}}}}`,{a:Math.floor(a/1000)-1,b:Math.floor(b/1000),p});
+    for(const s of d.Page.airingSchedules){const m=s.media;if(!m||m.isAdult)continue;const x=fromAniA(m);r.ani.push({...x,day:dayOf(s.airingAt*1000),ep:s.episode,pop:m.popularity||0})}
+    if(!d.Page.pageInfo.hasNextPage)break}}catch(e){r.errs++}
+  if(tmdbKey()){
+    /* nouvelles séries (premier épisode cette semaine), sans les animés japonais */
+    try{const d=await tmdb('/discover/tv',{'first_air_date.gte':from,'first_air_date.lte':to,sort_by:'popularity.desc','vote_count.gte':'0',include_null_first_air_dates:'false',without_genres:'10767,10763,10764'});
+      r.serie=d.results.filter(m=>!tmAnime(m)&&m.poster_path).slice(0,20).map(m=>({...fromTmdb(m,'tv'),day:m.first_air_date,pop:m.popularity||0}))}catch(e){r.errs++}
+    /* films qui sortent en France cette semaine (cinéma) */
+    try{const d=await tmdb('/discover/movie',{region:'FR','release_date.gte':from,'release_date.lte':to,with_release_type:'2|3',sort_by:'popularity.desc'});
+      r.film=d.results.filter(m=>m.poster_path).slice(0,20).map(m=>({...fromTmdb(m,'movie'),pop:m.popularity||0}))}catch(e){r.errs++}
+  }
+  if(!r.errs)wkCache[k]=r;return r;
+}
+function wkRow(x,line){
+  const have=inList(x),img=safeImg(x.poster),key=esc(JSON.stringify({type:x.type,titre:x.titre,annee:x.annee,poster:x.poster,ext:x.ext,episodes:x.episodes,auteur:x.auteur}));
+  return `<div class="nv">${`<span class="th">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:ICON[x.type]}</span>`}<div><b>${esc(x.titre)}</b><small>${line}</small></div>${have?`<span class="wkin">${esc(sLabel(have.statut,have.type))}</span>`:`<button type="button" data-wadd="${key}">+ À voir</button>`}</div>`;
+}
+async function paintWeek(){
+  const a=weekStart(wkOff),e=new Date(a);e.setDate(e.getDate()+6);
+  $('#wklbl').textContent=(wkOff===0?'Cette semaine · ':wkOff===1?'Semaine prochaine · ':wkOff===-1?'Semaine dernière · ':'')+a.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' – '+e.toLocaleDateString('fr-FR',{day:'numeric',month:'short'});
+  seg($('#wktype'),[['tout','Tout'],['anime','Animés'],['serie','Séries'],['film','Films']],wkType,v=>{wkType=v;paintWeek()});
+  const my=wkOff;$('#wklist').innerHTML='<p class="hint">Je cherche les sorties…</p>';$('#wkerr').textContent='';
+  const r=await weekData(my);if(my!==wkOff)return;
+  const want=t=>wkType==='tout'||wkType===t;let h='';
+  /* mes séries suivies : épisodes connus cette semaine */
+  const days=Array.from({length:7},(_,k)=>{const d=new Date(a);d.setDate(d.getDate()+k);return ymd(d)});
+  const mine=[];if(want('serie'))for(const it of items)if(tvOf(it)){const c=tvc[it.ext.id];if(!c)continue;const eps=[...(c.up||[]),...(c.last?[c.last]:[])];const seen=new Set();
+    for(const ep of eps)if(days.includes(ep.d)&&!seen.has(ep.s+'x'+ep.e)){seen.add(ep.s+'x'+ep.e);mine.push({it,ep})}}
+  /* animés : ceux de ma liste toujours, les autres s'ils sont assez populaires (jusqu'à 8 par jour) */
+  const aniBy={};if(want('anime'))for(const x of r.ani){const m=inList(x);(aniBy[x.day]=aniBy[x.day]||[]).push({x,m})}
+  const serBy={};if(want('serie'))for(const x of r.serie)(serBy[x.day]=serBy[x.day]||[]).push(x);
+  for(let k=0;k<7;k++){const d=days[k];let rows='';
+    for(const {it,ep} of mine.filter(y=>y.ep.d===d))rows+=`<div class="nv">${nvThumb(it)}<div><b>${esc(it.titre)}</b><small><span class="new">Tu suis · </span>${esc(sxe(ep))}</small></div><span class="wkin">${esc(sLabel(it.statut,it.type))}</span></div>`;
+    const an=(aniBy[d]||[]).sort((p,q)=>(q.m?1:0)-(p.m?1:0)||q.x.pop-p.x.pop);const anShow=an.filter((y,i)=>y.m||i<8);
+    rows+=anShow.map(({x,m})=>wkRow(x,`${m?'<span class="new">Tu suis · </span>':''}Animé · épisode ${esc(x.ep)}${x.episodes?' / '+esc(x.episodes):''}`)).join('');
+    if(an.length>anShow.length)rows+=`<p class="hint wkmore">+ ${an.length-anShow.length} autre${an.length-anShow.length>1?'s':''} animé${an.length-anShow.length>1?'s':''} moins connu${an.length-anShow.length>1?'s':''}</p>`;
+    rows+=(serBy[d]||[]).slice(0,6).map(x=>wkRow(x,'Nouvelle série · premier épisode')).join('');
+    const lbl=JOURS[k]+' '+new Date(a.getFullYear(),a.getMonth(),a.getDate()+k).getDate();
+    h+=`<div class="wkday${d===today()?' tod':''}"><div class="nsec">${esc(lbl)}${d===today()?' · aujourd\'hui':''}</div>${rows||'<p class="hint">Rien de prévu.</p>'}</div>`;
+  }
+  if(want('film')){h+=`<div class="nsec">Au cinéma cette semaine</div>`+(r.film.length?r.film.map(x=>wkRow(x,'Film · sortie au cinéma en France')).join(''):'<p class="hint">Aucune sortie trouvée.</p>')}
+  if(r.nokey&&wkType!=='anime')h='<p class="hint">Ajoute ta clé TMDB dans les réglages pour voir aussi les nouvelles séries et les films.</p>'+h;
+  $('#wklist').innerHTML=h+'<p class="hint" style="margin-top:12px">Animés : heure de diffusion au Japon, convertie à ton heure (AniList). Séries et films : TMDB.</p>';
+  if(r.errs)$('#wkerr').textContent='Une partie du calendrier n\'a pas pu être chargée. Vérifie ta connexion et réessaie.';
+}
+$('#nview').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('#nview').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));const cal=b.dataset.v==='cal';
+  $('#ncal').classList.toggle('hide',!cal);$('#nfollow').classList.toggle('hide',cal);if(cal)paintWeek()});
+$('#wkprev').addEventListener('click',()=>{wkOff--;paintWeek()});
+$('#wknext').addEventListener('click',()=>{wkOff++;paintWeek()});
+$('#wklist').addEventListener('click',e=>{const b=e.target.closest('button[data-wadd]');if(!b)return;let x;try{x=JSON.parse(b.dataset.wadd)}catch(err){return}
+  if(!TNAME[x.type])return;if(x.poster&&!safeImg(x.poster))delete x.poster;addTo(profil,x);toast(`« ${x.titre} » ajouté à ta liste (à voir).`);paintWeek()});
+
 /* ---------- synchro entre appareils (Gist GitHub secret) ---------- */
 const GH='https://api.github.com',SF=p=>'dejavu-'+p+'.json',RF='dejavu-reglages.json';
 const stok=()=>ls.get('dv-sync-tok','');
