@@ -191,6 +191,17 @@
 <div class="ov" id="ovn">
   <div class="sheet f">
     <h2>Nouveautés<button type="button" class="x" data-close aria-label="Fermer">×</button></h2>
+    <div class="seg" id="nview" role="group" aria-label="Affichage">
+      <button type="button" data-v="suivi" aria-pressed="true">Mes suivis</button>
+      <button type="button" data-v="cal" aria-pressed="false">Calendrier de la semaine</button>
+    </div>
+    <div id="ncal" class="hide">
+      <div class="wk"><button type="button" class="wkb" id="wkprev" aria-label="Semaine précédente">‹</button><b id="wklbl"></b><button type="button" class="wkb" id="wknext" aria-label="Semaine suivante">›</button></div>
+      <div class="seg" id="wktype" role="group" aria-label="Type"></div>
+      <div id="wklist"></div>
+      <div class="warn" id="wkerr"></div>
+    </div>
+    <div id="nfollow">
     <p class="hint" id="nsub">Les nouveaux épisodes, tomes et chapitres de ce que tu suis, et les prochaines dates de sortie.</p>
     <div id="nlist"></div>
     <div class="box" id="nics">
@@ -200,6 +211,7 @@
     </div>
     <button type="button" class="iab" id="nrefresh">Vérifier maintenant</button>
     <div class="warn" id="nerr"></div>
+    </div>
   </div>
 </div>
 
