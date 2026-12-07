@@ -21,6 +21,10 @@
 <!-- cel shadow -->
 <path d="M126 70 Q138 80 138 106 Q134 128 114 144 Q108 148 104 149 Q122 130 126 106 Z" fill="#a8734c" opacity=".7"/>
 <path d="M76 136 Q90 146 100 146 Q110 146 122 136 Q112 150 100 151 Q88 150 76 136Z" fill="#7a5038" opacity=".35"/>
+<!-- beard -->
+<path d="M64 112 Q68 130 86 144 Q100 152 114 144 Q132 130 136 112 L133 114 Q128 132 114 139 Q100 144 86 139 Q72 132 67 114 Z" fill="#2a2220" opacity=".8"/>
+<path d="M84 131 Q100 141 116 131 L116 134 Q100 146 84 134 Z" fill="#2a2220" opacity=".35"/>
+<path d="M95 141 Q100 145 105 141 L104 147 Q100 149 96 147 Z" fill="#2a2220" opacity=".7"/>
 <!-- hair: spiky strands -->
 <path d="M54 104 Q44 76 52 58 L46 50 Q60 46 62 38 Q70 22 92 20 L88 10 Q104 14 112 18 Q132 16 146 30 L156 26 Q154 38 152 46 Q160 62 152 82 Q150 92 146 104 L140 104 Q142 86 136 74 L132 82 Q126 72 118 70 L112 78 Q106 68 96 68 L88 76 Q84 68 78 68 Q70 72 66 82 L64 76 Q60 86 60 104 Z" fill="#141212" stroke="#111" stroke-width="3"/>
 <path d="M70 40 Q92 26 122 30 M78 52 Q100 36 136 44 M110 24 Q134 26 146 44" fill="none" stroke="#4a4a5c" stroke-width="3"/>
@@ -36,8 +40,13 @@
 <ellipse cx="115" cy="101" rx="5.5" ry="6.5" fill="#3b2214"/><ellipse cx="115" cy="102" rx="3" ry="3.5" fill="#120a06"/>
 <circle cx="117" cy="99" r="1.8" fill="#fff" stroke="none"/>
 <path d="M130 99 Q118 90 104 97" fill="none" stroke="#111" stroke-width="4"/>
+<!-- glasses -->
+<g fill="#fff" fill-opacity=".14" stroke="#111" stroke-width="3.2">
+<rect x="68" y="91" width="30" height="21" rx="6"/><rect x="102" y="91" width="30" height="21" rx="6"/></g>
+<path d="M98 99 Q100 96.5 102 99 M68 97 L60 95 M132 97 L140 95" fill="none" stroke="#111" stroke-width="3"/>
+<path d="M73 95 L78 95 M107 95 L112 95" stroke="#fff" stroke-width="2" opacity=".8"/>
 <!-- blush -->
-<g stroke="#d9480f" stroke-width="1.6" opacity=".6"><path d="M70 114 L74 110 M74 114 L78 110 M78 114 L82 110"/><path d="M118 114 L122 110 M122 114 L126 110 M126 114 L130 110"/></g>
+<g stroke="#d9480f" stroke-width="1.6" opacity=".6"><path d="M70 120 L74 116 M74 120 L78 116 M78 120 L82 116"/><path d="M118 120 L122 116 M122 120 L126 116 M126 120 L130 116"/></g>
 <!-- nose -->
 <path d="M101 108 L97 120 L102 121" fill="none" stroke="#111" stroke-width="2.2"/>
 <!-- mustache thin -->
