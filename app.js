@@ -745,9 +745,14 @@ async function weekData(off){
     for(const s of d.Page.airingSchedules){const m=s.media;if(!m||m.isAdult)continue;const x=fromAniA(m);r.ani.push({...x,day:dayOf(s.airingAt*1000),ep:s.episode,pop:m.popularity||0})}
     if(!d.Page.pageInfo.hasNextPage)break}}catch(e){r.errs++}
   if(tmdbKey()){
-    /* nouvelles séries (premier épisode cette semaine), sans les animés japonais */
-    try{const d=await tmdb('/discover/tv',{'first_air_date.gte':from,'first_air_date.lte':to,sort_by:'popularity.desc','vote_count.gte':'0',include_null_first_air_dates:'false',without_genres:'10767,10763,10764'});
-      r.serie=d.results.filter(m=>!tmAnime(m)&&m.poster_path).slice(0,20).map(m=>({...fromTmdb(m,'tv'),day:m.first_air_date,pop:m.popularity||0}))}catch(e){r.errs++}
+    /* nouvelles séries (premier épisode cette semaine) : françaises ou anglophones, ou disponibles en streaming en France ;
+       titre lisible (alphabet latin) et résumé en français, sans les animés japonais ni talk-shows / infos / télé-réalité */
+    try{const base={'first_air_date.gte':from,'first_air_date.lte':to,sort_by:'popularity.desc',include_null_first_air_dates:'false',without_genres:'10767,10763,10764'};
+      const [d1,d2]=await Promise.all([tmdb('/discover/tv',{...base,with_original_language:'fr|en'}),
+        tmdb('/discover/tv',{...base,watch_region:'FR',with_watch_monetization_types:'flatrate|free|ads'}).catch(()=>({results:[]}))]);
+      const seen=new Set(),latin=t=>/^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]+$/u.test(t||'');
+      r.serie=[...d2.results,...d1.results].filter(m=>!seen.has(m.id)&&seen.add(m.id)&&!tmAnime(m)&&m.poster_path&&latin(m.name)&&m.overview&&(m.popularity||0)>=2)
+        .sort((x,y)=>(y.popularity||0)-(x.popularity||0)).slice(0,20).map(m=>({...fromTmdb(m,'tv'),day:m.first_air_date,pop:m.popularity||0}))}catch(e){r.errs++}
     /* films qui sortent en France cette semaine (cinéma) */
     try{const d=await tmdb('/discover/movie',{region:'FR','release_date.gte':from,'release_date.lte':to,with_release_type:'2|3',sort_by:'popularity.desc'});
       r.film=d.results.filter(m=>m.poster_path).slice(0,20).map(m=>({...fromTmdb(m,'movie'),pop:m.popularity||0}))}catch(e){r.errs++}
