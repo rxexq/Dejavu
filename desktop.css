@@ -10,7 +10,7 @@
   header .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:24px}
   header .top{grid-column:1/-1}
   .sub{margin-bottom:16px}
-  .hbtns{grid-template-columns:auto auto auto;gap:10px}
+  .hbtns{grid-template-columns:auto auto!important;gap:10px}
   .sbtn{margin-top:0;width:auto;padding:0 20px;min-height:48px}
   .sbtn small{display:none}
 
@@ -50,8 +50,8 @@
   /* Thème Shōjo (PPI) */
   :root[data-p=PPI] .tk:hover{box-shadow:0 14px 30px #e88cbf40}
 
-  /* Bouton Ajouter aligné sur le contenu */
-  .fab{right:max(24px,calc(50vw - 608px));bottom:28px}
+  /* Barre Suggestions + Ajouter en bas, au centre */
+  .dock{bottom:28px;width:440px}
 
   /* Fenêtres au centre de l'écran, plus larges */
   .ov{align-items:center;padding:24px}
@@ -62,5 +62,4 @@
 }
 @media (min-width:1500px){
   .wrap{max-width:1440px}
-  .fab{right:max(24px,calc(50vw - 688px))}
 }

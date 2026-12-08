@@ -201,7 +201,7 @@ function render(){
   $('#stats').innerHTML=`<span class="stat stgo">Mes stats ›</span><span class="stat"><b>${c('film')}</b>films</span><span class="stat"><b>${c('serie')}</b>séries</span><span class="stat"><b>${c('livre')}</b>livres</span><span class="stat"><b>${c('manga')}</b>mangas</span><span class="stat"><b>${c('anime')}</b>animés</span><span class="stat"><b>${c('webtoon')}</b>webtoons</span><span class="stat"><b>${c('spectacle')}</b>spectacles</span>`;
   paintGenres();
   const v=view();
-  if(!items.filter(i=>i.statut!=='ignore').length){$('#list').innerHTML=`<div class="empty"><b>Ta liste est vide</b>Ouvre « Suggestions » en haut : je te propose des titres, tu dis si tu les as vus et tu les notes. Ou ajoute un titre avec « + Ajouter ».</div>`;return}
+  if(!items.filter(i=>i.statut!=='ignore').length){$('#list').innerHTML=`<div class="empty"><b>Ta liste est vide</b>Touche « Suggestions » en bas de l'écran : je te propose des titres, tu dis si tu les as vus et tu les notes. Ou ajoute un titre avec le bouton « + ».</div>`;return}
   if(!v.length){$('#list').innerHTML=`<div class="empty"><b>Rien ici</b>Aucun titre ne correspond à ta recherche ou à tes filtres.${fGenre||fNote?'<br><button type="button" class="lnk" id="nofilt">Enlever le genre et la note</button>':''}</div>`;return}
   $('#list').innerHTML=v.slice(0,shown).map(i=>{
     const meta=(i.type==='spectacle'?[i.sorte||TNAME.spectacle,i.auteur,i.lieu]:[TNAME[i.type],i.auteur,i.annee]).filter(Boolean).map(esc).join(' · ');
