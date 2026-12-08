@@ -193,10 +193,15 @@ button.stats{border:0;background:none;color:inherit;padding:0;text-align:start;w
 .wkday.tod .nsec{color:var(--redk)}
 .wkin{font-size:12.5px;font-weight:600;color:var(--mute);white-space:nowrap}
 .wkmore{margin:4px 0 0}
-/* Suggestions : la fonction principale, toujours visible en bas de l'écran, avec le bouton + pour ajouter */
-.hbtns{grid-template-columns:1fr 1fr!important}
-.dock{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));display:flex;gap:10px;z-index:6;width:min(calc(100vw - 32px),460px)}
-.dsug{flex:1;min-height:62px;display:flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:999px;background:var(--red);color:#fff;font:800 21px Archivo,sans-serif;box-shadow:0 8px 24px rgba(229,57,42,.45);cursor:pointer}
-.dsug .spk{width:28px;height:28px;flex:none}
-.dadd{flex:none;width:62px;min-height:62px;border:0;border-radius:999px;background:var(--card);color:var(--redk);font:800 34px/1 Archivo,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}
-.toast{bottom:calc(96px + env(safe-area-inset-bottom))}
+/* Menu : barre en bas sur téléphone, Suggestions au centre en gros */
+body{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+.toast{bottom:calc(100px + env(safe-area-inset-bottom))}
+.menu{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;padding:6px max(6px,calc(50vw - 340px)) calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(0,0,0,.08)}
+.menu button{position:relative;background:none;border:0;color:var(--mute);display:grid;justify-items:center;align-content:end;gap:2px;min-height:52px;padding:0;font:700 11.5px/1.2 Inter,sans-serif;cursor:pointer}
+.menu button>svg{width:24px;height:24px}
+.menu small,.menu i{display:none}
+.mliste{order:1;color:var(--ink)!important}.mnv{order:2}.msug{order:3}.mdx{order:4}.madd{order:5}
+.msug b{width:64px;height:64px;margin-top:-30px;display:grid;place-items:center;border-radius:50%;background:var(--red);color:#fff;box-shadow:0 6px 18px rgba(229,57,42,.45)}
+.msug b svg{width:32px;height:32px}
+.msug>span{color:var(--redk);font-weight:800}
+.mnv .badge{position:absolute;top:0;left:calc(50% + 6px);min-width:20px;height:20px;padding:0 5px;font-size:12px}
