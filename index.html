@@ -34,14 +34,17 @@
     </div>
   </div>
   <button type="button" class="stats" id="stats" aria-label="Mes stats"></button>
-  <div class="hbtns">
-    <button class="sbtn" id="sopen">Suggestions <small>réponds, je note pour toi</small></button>
-    <button class="sbtn nvb" id="nopen" aria-label="Nouveautés">Nouveautés<span class="badge hide" id="nbadge"></span></button>
-    <button class="sbtn nvb" id="dopen" aria-label="À deux : la liste commune de MLO et PPI">À deux</button>
-  </div>
+</div>
 </div></header>
 <main class="wrap">
   <div class="side">
+  <nav class="menu" aria-label="Menu">
+    <button type="button" class="mliste" id="mtop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Ma liste</span></button>
+    <button type="button" class="msug" id="sopen"><b><svg class="spk" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5l2.4 7.1 7.1 2.4-7.1 2.4L12 20.5l-2.4-7.1L2.5 11l7.1-2.4z"/><path d="M19.5 15l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg></b><span>Suggestions<small>Trouve ta prochaine pépite</small></span></button>
+    <button type="button" class="mnv" id="nopen" aria-label="Nouveautés"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg><span>Nouveautés</span><span class="badge hide" id="nbadge"></span></button>
+    <button type="button" class="mdx" id="dopen" aria-label="À deux : la liste commune de MLO et PPI"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg><span>À deux</span></button>
+    <button type="button" class="madd" id="add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Ajouter<i> un titre</i></span></button>
+  </nav>
   <div class="tabs" role="group" aria-label="Type">
     <button data-t="tout" aria-pressed="true">Tout</button>
     <button data-t="film" aria-pressed="false">Films</button>
@@ -90,7 +93,6 @@
   </div>
   </div>
 </main>
-<button class="fab" id="add">+ Ajouter</button>
 
 <div class="ov" id="ov">
   <form class="sheet f" id="form" novalidate>
