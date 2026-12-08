@@ -15,6 +15,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;800&family=Inter:wght@400;600&family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700&family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="desktop.css">
 <script>try{var p=JSON.parse(localStorage.getItem('dv-profil'));document.documentElement.dataset.p=p==='PPI'?'PPI':'MLO'}catch(e){document.documentElement.dataset.p='MLO'}</script>
 </head>
 <body>
@@ -40,6 +41,7 @@
   </div>
 </div></header>
 <main class="wrap">
+  <div class="side">
   <div class="tabs" role="group" aria-label="Type">
     <button data-t="tout" aria-pressed="true">Tout</button>
     <button data-t="film" aria-pressed="false">Films</button>
@@ -79,10 +81,13 @@
     <button data-s="interesse" aria-pressed="false">Intéressant</button>
     <button data-s="abandon" aria-pressed="false">Abandonné</button>
   </div>
+  </div>
+  <div class="content">
   <div id="note" aria-live="polite"></div>
   <div class="list" id="list"></div>
   <div class="foot">
     <button id="bulk">Ajouter plusieurs titres d'un coup</button>
+  </div>
   </div>
 </main>
 <button class="fab" id="add">+ Ajouter</button>
