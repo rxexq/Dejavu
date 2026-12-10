@@ -205,3 +205,8 @@ body{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 .msug b svg{width:32px;height:32px}
 .msug>span{color:var(--redk);font-weight:800}
 .mnv .badge{position:absolute;top:0;left:calc(50% + 6px);min-width:20px;height:20px;padding:0 5px;font-size:12px}
+.scatw{margin:8px 0 0}
+.scats{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:2px}
+.scats label{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:0 14px 0 10px;min-height:40px;font-size:14px;cursor:pointer;background:var(--bg)}
+.scats label.off{color:var(--mute);text-decoration:line-through}
+.scats input{width:18px;height:18px;margin:0;accent-color:var(--red)}
