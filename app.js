@@ -78,7 +78,7 @@ const tmVote=m=>m&&m.vote_count>=5&&m.vote_average?Math.round(m.vote_average*10)
 const aniVote=m=>m&&m.averageScore?m.averageScore/10:null;
 /* animé japonais sur TMDB (genre Animation + japonais) : on le laisse à l'onglet Animés (AniList) */
 const tmAnime=m=>(m.genre_ids||[]).includes(16)&&(m.original_language==='ja'||(m.origin_country||[]).includes('JP'));
-const fromTmdb=(m,kind)=>({vote:tmVote(m),type:kind==='tv'?'serie':'film',titre:kind==='tv'?m.name:m.title,annee:String((kind==='tv'?m.first_air_date:m.release_date)||'').slice(0,4),poster:m.poster_path?TIMG+m.poster_path:'',ext:{src:'tmdb',kind,id:m.id}});
+const fromTmdb=(m,kind)=>({vote:tmVote(m),type:kind==='tv'?'serie':'film',titre:kind==='tv'?m.name:m.title,annee:String((kind==='tv'?m.first_air_date:m.release_date)||'').slice(0,4),poster:m.poster_path?TIMG+m.poster_path:'',ext:{src:'tmdb',kind,id:m.id},...(kind==='movie'&&Array.isArray(m.genre_ids)?{gid:m.genre_ids}:{})});
 const ANFIELDS='id title{romaji english} coverImage{large} averageScore episodes status startDate{year} studios(isMain:true){nodes{name}}';
 const fromAniA=m=>({vote:aniVote(m),type:'anime',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.studios&&m.studios.nodes||[]).map(n=>n.name).slice(0,2).join(', '),poster:m.coverImage&&m.coverImage.large||'',episodes:m.episodes||null,ext:{src:'anilist',id:m.id}});
 const fromAni=m=>({vote:aniVote(m),type:'manga',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.staff&&m.staff.nodes||[]).map(n=>n.name.full).join(', '),poster:m.coverImage&&m.coverImage.large||'',tomes:m.status==='FINISHED'&&m.volumes?m.volumes:null,ext:{src:'anilist',id:m.id}});
@@ -110,7 +110,7 @@ async function best(type,titre,annee){
   let res=null;
   try{const q=titre.replace(/\s*\(anime\)\s*$/i,'');const l=await search(type==='serie'&&/\(anime\)/i.test(titre)?'serie':type,q);
     res=(annee&&l.find(x=>x.annee===String(annee)))||l.find(x=>x.poster)||l[0]||null;
-    if(res)res={poster:res.poster,ext:res.ext,vote:res.vote||null,tomes:res.tomes||null,episodes:res.episodes||null,chapitres:res.chapitres||null};
+    if(res)res={poster:res.poster,ext:res.ext,vote:res.vote||null,tomes:res.tomes||null,episodes:res.episodes||null,chapitres:res.chapitres||null,...(res.gid?{gid:res.gid}:{})};
   }catch(e){if(String(e.message)==='nokey')return null;return null}
   pcache[k]=res;ls.set('dv-pc',pcache);return res;
 }
@@ -411,16 +411,30 @@ const catOff=t=>scat.off.includes(t);
 function paintCats(){
   if(sType!=='tout'&&catOff(sType))sType='tout';
   $('#stype').querySelectorAll('button').forEach(b=>{b.hidden=b.dataset.v!=='tout'&&catOff(b.dataset.v);b.setAttribute('aria-pressed',b.dataset.v===sType)});
-  $('#scats').innerHTML=SCATS.map(([t,n])=>`<label class="${catOff(t)?'off':''}"><input type="checkbox" value="${t}"${catOff(t)?'':' checked'}>${n}</label>`).join('');
+  const h=SCATS.map(([t,n])=>`<label class="${catOff(t)?'off':''}"><input type="checkbox" value="${t}"${catOff(t)?'':' checked'}>${n}</label>`).join('');
+  $('#scats').innerHTML=h;$('#gcats').innerHTML=h;
   const k=scat.off.length;$('#scatw summary').textContent='Catégories proposées'+(k?` (${SCATS.length-k} sur ${SCATS.length})`:'');
+  $('#gcatt').textContent=`Types d'œuvres proposés à ${profil}`+(k?` (${SCATS.length-k} sur ${SCATS.length})`:'');
+  paintSGenre();
 }
-$('#scats').addEventListener('change',e=>{
+const catChange=e=>{
   const c=e.target;if(!c||c.type!=='checkbox')return;
   const off=new Set(scat.off);if(c.checked)off.delete(c.value);else off.add(c.value);
   if(off.size>=SCATS.length){c.checked=true;toast('Garde au moins une catégorie.');return}
   scat={off:SCATS.map(x=>x[0]).filter(t=>off.has(t)),t:Date.now()};ls.set(pk('dv-scat'),scat);syncSoon();
   paintCats();sStep='ask';sRender();
-});
+};
+$('#scats').addEventListener('change',catChange);$('#gcats').addEventListener('change',catChange);
+/* genre de film dans les suggestions (genres TMDB) : choisi par profil, sur cet appareil */
+const MGEN=[[28,'Action'],[12,'Aventure'],[16,'Animation'],[35,'Comédie'],[80,'Crime'],[99,'Documentaire'],[18,'Drame'],[10751,'Familial'],[14,'Fantastique'],[10752,'Guerre'],[36,'Histoire'],[27,'Horreur'],[10402,'Musique'],[9648,'Mystère'],[10749,'Romance'],[878,'Science-fiction'],[53,'Thriller'],[37,'Western']];
+let sGenre=0;const sgLoad=()=>{const g=+ls.get(pk('dv-sgenre'),0);sGenre=MGEN.some(x=>x[0]===g)?g:0};sgLoad();
+function paintSGenre(){
+  $('#sgw').classList.toggle('hide',sType!=='film');
+  const el=$('#sgenre');if(!el.options.length||el.options.length<2)el.innerHTML='<option value="0">Tous les genres</option>'+MGEN.map(([i,n])=>`<option value="${i}">${n}</option>`).join('');
+  el.value=String(sGenre);
+}
+$('#sgenre').addEventListener('change',()=>{sGenre=+$('#sgenre').value||0;ls.set(pk('dv-sgenre'),sGenre);sStep='ask';sRender();
+  if(sGenre&&pool().length<3&&tmdbKey()&&!$('#smore').disabled)$('#smore').click()});
 const seed=SUGG.map((a,i)=>({type:wtype(a[0],a[1]),titre:a[1].replace(/\s*\(anime\)\s*$/i,''),annee:a[2],auteur:a[3],tomes:a[4]||null,r:((i*2654435761)>>>0)%1000})).sort((a,b)=>a.r-b.r);
 /* tout ce qui est déjà répondu (liste + titres passés), par titre et par identifiant TMDB/AniList */
 function taken(){
@@ -434,7 +448,7 @@ function pool(){
   const t=taken(),seen=new Set();
   return [...extra,...seed].filter(x=>{const k=wkey(x.type,x.titre),e=xid(extOf(x));
     if(t.has(k)||seen.has(k)||(e&&(t.has(e)||seen.has(e))))return false;
-    seen.add(k);if(e)seen.add(e);return sType==='tout'?!catOff(x.type):x.type===sType});
+    seen.add(k);if(e)seen.add(e);return sType==='tout'?!catOff(x.type):x.type===sType&&(sType!=='film'||!sGenre||(x.gid||(pcache[key(x.type,x.titre)+'|'+(x.annee||'')]||{}).gid||[]).includes(sGenre))});
 }
 /* note publique : sur la suggestion, sinon trouvée avec l'affiche, sinon demandée à part (une fois par titre) */
 let vcache=ls.get('dv-vc',{});
@@ -457,7 +471,7 @@ function sRender(){
   const n=items.filter(i=>i.statut!=='ignore').length;
   $('#sfoot').textContent=`${n} titre${n>1?'s':''} dans ta liste · ${p.length} suggestion${p.length>1?'s':''} restante${p.length>1?'s':''}`;
   const undo=sLast?`<button type="button" class="lnk" id="sundo">Annuler ma dernière réponse (${esc(sLast.titre)})</button>`:'';
-  if(!sCur){$('#scard').innerHTML=`<div class="empty"><b>Plus rien à proposer ici</b>Touche « Plus de suggestions » juste en dessous.${skipped.size?`<br><button type="button" class="lnk" id="sreset">Revoir les ${skipped.size} titres passés</button>`:''}</div>${undo}`;return}
+  if(!sCur){$('#scard').innerHTML=`<div class="empty"><b>${sType==='film'&&sGenre?'Plus de film de ce genre à proposer':'Plus rien à proposer ici'}</b>${sType==='film'&&sGenre&&!tmdbKey()?'Ajoute ta clé TMDB dans les réglages pour trouver des films par genre.<br>':''}Touche « Plus de suggestions » juste en dessous.${skipped.size?`<br><button type="button" class="lnk" id="sreset">Revoir les ${skipped.size} titres passés</button>`:''}</div>${undo}`;return}
   prefetch(p);fetchVote(sCur);
   const c=sCur,t=c.type,meta=[c.auteur,c.annee,c.tomes?c.tomes+' tomes':''].filter(Boolean).map(esc).join(' · ');
   let qq='';
@@ -514,7 +528,7 @@ $('#scard').addEventListener('click',e=>{
     sStep='rate';sRender();return}
   if(b.dataset.n!=null){sStep='saving';b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.n<=+b.dataset.n));setTimeout(()=>sSave(sCur.st,+b.dataset.n),180)}
 });
-$('#stype').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;sType=b.dataset.v;$('#stype').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));sStep='ask';sRender()});
+$('#stype').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;sType=b.dataset.v;$('#stype').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));paintSGenre();sStep='ask';sRender()});
 paintCats();
 $('#sopen').addEventListener('click',()=>{sStep='ask';paintCats();sRender();$('#ovs').classList.add('on')});
 
@@ -522,15 +536,19 @@ $('#sopen').addEventListener('click',()=>{sStep='ask';paintCats();sRender();$('#
 let page=ls.get('dv-page',{film:0,serie:0,manga:0});
 $('#smore').addEventListener('click',async()=>{
   const btn=$('#smore');btn.disabled=true;btn.textContent='Je cherche des idées…';$('#serr').textContent='';
-  const want=t=>sType==='tout'?!catOff(t):sType===t;const found=[];
+  const want=t=>sType==='tout'?!catOff(t):sType===t;const found=[];const gOn=sType==='film'&&sGenre;
   const liked=items.filter(i=>(i.note>=4||i.statut==='interesse')&&i.ext&&(i.ext.src==='tmdb'||i.ext.src==='anilist')&&want(i.type)).sort(()=>Math.random()-.5).slice(0,5);
   try{
     for(const it of liked){
-      if(it.ext.src==='tmdb'&&tmdbKey()){const k=it.ext.kind==='tv'?'tv':'movie';const d=await tmdb(`/${k}/${it.ext.id}/recommendations`);found.push(...d.results.slice(0,10).filter(m=>k!=='tv'||!tmAnime(m)).map(m=>fromTmdb(m,k)))}
+      if(it.ext.src==='tmdb'&&tmdbKey()){const k=it.ext.kind==='tv'?'tv':'movie';const d=await tmdb(`/${k}/${it.ext.id}/recommendations`);found.push(...d.results.slice(0,10).filter(m=>(k!=='tv'||!tmAnime(m))&&(k!=='movie'||!gOn||(m.genre_ids||[]).includes(sGenre))).map(m=>fromTmdb(m,k)))}
       if(it.ext.src==='anilist'){const d=await anilist(`query($id:Int){Media(id:$id){recommendations(perPage:10,sort:RATING_DESC){nodes{mediaRecommendation{${AFIELDS} type}}}}}`,{id:it.ext.id});
         const an=it.type==='anime';found.push(...d.Media.recommendations.nodes.map(n=>n.mediaRecommendation).filter(m=>m&&m.type===(an?'ANIME':'MANGA')).map(an?fromAniA:fromAniAny).filter(x=>want(x.type)))}
     }
-    if(found.length<10){
+    if(gOn&&!tmdbKey())throw new Error('nokey');
+    if(gOn&&found.length<10){const gk='g'+sGenre;page[gk]=(page[gk]||0)+1;
+      const d=await tmdb('/discover/movie',{with_genres:String(sGenre),sort_by:'vote_average.desc','vote_count.gte':'500',include_adult:'false',page:page[gk]});
+      found.push(...d.results.map(m=>fromTmdb(m,'movie')));ls.set('dv-page',page)}
+    else if(found.length<10){
       if(want('film')&&tmdbKey()){page.film++;const d=await tmdb('/movie/top_rated',{page:page.film,region:'FR'});found.push(...d.results.map(m=>fromTmdb(m,'movie')))}
       if(want('serie')&&tmdbKey()){page.serie++;const d=await tmdb('/tv/top_rated',{page:page.serie});found.push(...d.results.filter(m=>!tmAnime(m)).map(m=>fromTmdb(m,'tv')))}
       if(want('anime')){page.anime=(page.anime||0)+1;const d=await anilist(`query($p:Int){Page(page:$p,perPage:25){media(type:ANIME,sort:POPULARITY_DESC){${ANFIELDS}}}}`,{p:page.anime});found.push(...d.Page.media.map(fromAniA))}
@@ -1015,7 +1033,7 @@ async function paintStore(){
   try{if(navigator.storage&&navigator.storage.persisted&&!(await navigator.storage.persisted())&&!w.length)w.push('Ce navigateur peut effacer la liste s\'il manque de place. Télécharge une sauvegarde de temps en temps.')}catch(e){}
   $('#gwarn').textContent=w.join(' ');
 }
-$('#gear').addEventListener('click',()=>{paintSettings();paintSync();$('#gtokmsg').textContent='';paintStore();$('#gmsg').textContent='';$('#ovg').classList.add('on')});
+$('#gear').addEventListener('click',()=>{paintSettings();paintCats();paintSync();$('#gtokmsg').textContent='';paintStore();$('#gmsg').textContent='';$('#ovg').classList.add('on')});
 $('#gkeyok').addEventListener('click',()=>{const v=$('#gkey').value.trim();ls.set('dv-tmdb',v);ls.set('dv-tmdb-t',Date.now());syncSoon();pcache=Object.fromEntries(Object.entries(pcache).filter(([,v])=>v));ls.set('dv-pc',pcache);items=items.map(i=>({...i,pTried:undefined}));persist(true);paintSettings();toast(v?'Clé enregistrée.':'Clé retirée.');fillPosters()});
 /* sauvegarde : un seul fichier avec les deux listes (MLO et PPI) ; la clé GitHub n'y est jamais */
 const listOf=p=>p===profil?items:(a=>Array.isArray(a)?a:[])(ls.get(pkp(p,'dejavu-items'),[]));
@@ -1087,7 +1105,7 @@ $('#profil').addEventListener('click',e=>{const b=e.target.closest('button');if(
   profil=b.dataset.p;ls.set('dv-profil',profil);
   items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];takeSnap();
   skipped=new Set(ls.get(pk('dv-skip'),[]));sLast=null;sStep='ask';
-  scat=catsOk(ls.get(pk('dv-scat'),null))||{off:[],t:0};paintCats();
+  sgLoad();scat=catsOk(ls.get(pk('dv-scat'),null))||{off:[],t:0};paintCats();
   q='';$('#q').value='';fGenre='';shown=60;paintProfil();render();paintBackupNudge();fillPosters();checkNew(false);toast('Liste de '+profil+'.')});
 paintProfil();
 

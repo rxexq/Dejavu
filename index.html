@@ -188,6 +188,7 @@
       <button type="button" data-v="anime" aria-pressed="false">Animés</button>
       <button type="button" data-v="webtoon" aria-pressed="false">Webtoons</button>
     </div>
+    <label class="sgw hide" id="sgw">Genre de film<select id="sgenre"><option value="">Tous les genres</option></select></label>
     <details class="syn scatw" id="scatw"><summary>Catégories proposées</summary><div class="synt"><p class="hint">Décoche ce qui ne t'intéresse pas : ces titres ne te seront plus proposés. Réglage propre à chaque profil.</p><div class="scats" id="scats"></div></div></details>
     <div id="scard"></div>
     <div class="hint" id="sfoot" style="text-align:center"></div>
@@ -266,6 +267,11 @@
       <button type="button" class="btn sec" id="gcsv">Télécharger ma liste en tableau (Excel)</button>
       <label class="btn sec" style="display:grid;place-items:center;cursor:pointer">Restaurer une sauvegarde<input type="file" id="gimp" accept=".json,application/json" class="hide"></label>
       <p id="gmsg" class="warn"></p>
+    </div>
+    <div class="box">
+      <b id="gcatt">Types d'œuvres proposés</b>
+      <p>Coche ce que tu veux voir dans les suggestions. Ce qui est décoché ne t'est plus proposé. Réglage propre à chaque profil.</p>
+      <div class="scats" id="gcats"></div>
     </div>
     <div class="box">
       <b>Affiches de films et séries</b>
