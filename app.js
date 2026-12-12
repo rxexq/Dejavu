@@ -38,6 +38,15 @@ let profil=ls.get('dv-profil','MLO');if(!PROFILS.includes(profil))profil='MLO';
 const pkp=(p,k)=>p==='MLO'?k:k+'-'+p;
 const pk=k=>pkp(profil,k);
 const IKEY=()=>pk('dejavu-items');
+/* types d'œuvres gérés : chaque profil peut en décocher (ex. pas de webtoons) ; ils disparaissent alors de toute l'appli
+   pour ce profil (onglets, compteurs, ajout, suggestions, nouveautés, stats, à deux). Les titres restent enregistrés. Réglage synchronisé. */
+const SCATS=[['film','Films'],['serie','Séries'],['livre','Livres'],['manga','Mangas'],['anime','Animés'],['webtoon','Webtoons'],['spectacle','Spectacles']];
+const SUGT=['film','serie','livre','manga','anime','webtoon'];
+const catsOk=c=>c&&typeof c==='object'&&Array.isArray(c.off)?{off:c.off.filter(t=>SCATS.some(x=>x[0]===t)),t:+c.t||0}:null;
+let scat=catsOk(ls.get(pk('dv-scat'),null))||{off:[],t:0};
+const catOff=t=>scat.off.includes(t);
+const tOn=i=>!catOff(i.type);
+const firstOn=()=>(SCATS.find(x=>!catOff(x[0]))||['film'])[0];
 let items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];
 /* synchro : chaque titre modifié reçoit l'heure de sa modification (sy), chaque titre supprimé laisse une trace (dv-del) */
 const sig=it=>{const{sy,...r}=it;return JSON.stringify(r)};
@@ -184,7 +193,7 @@ const noteOk=i=>!fNote||(fNote==='0'?!i.note:(i.note||0)>=+fNote);
 const added=i=>i.cree||i.maj||0;
 function view(){
   const nq=norm(q);
-  let v=items.filter(i=>i.statut!=='ignore'&&(fType==='tout'||i.type===fType)&&(fStat==='tous'||i.statut===fStat)&&(!fGenre||genresOf(i).includes(fGenre))&&noteOk(i)&&(!nq||norm(i.titre).includes(nq)||norm(i.auteur).includes(nq)||norm(i.lieu).includes(nq)||norm(i.commentaire).includes(nq)));
+  let v=items.filter(i=>i.statut!=='ignore'&&tOn(i)&&(fType==='tout'||i.type===fType)&&(fStat==='tous'||i.statut===fStat)&&(!fGenre||genresOf(i).includes(fGenre))&&noteOk(i)&&(!nq||norm(i.titre).includes(nq)||norm(i.auteur).includes(nq)||norm(i.lieu).includes(nq)||norm(i.commentaire).includes(nq)));
   const az=(a,b)=>norm(a.titre).localeCompare(norm(b.titre),'fr');
   if(tri==='titre')v.sort(az);
   else if(tri==='note')v.sort((a,b)=>(b.note||0)-(a.note||0)||az(a,b));
@@ -195,13 +204,20 @@ function view(){
   return v;
 }
 let shown=60;
+/* onglets, formulaire d'ajout et ajout en lot : seulement les types cochés pour ce profil */
+function paintTypes(){
+  if(fType!=='tout'&&catOff(fType)){fType='tout';fGenre=''}
+  document.querySelectorAll('.tabs button').forEach(b=>{b.hidden=b.dataset.t!=='tout'&&catOff(b.dataset.t);b.setAttribute('aria-pressed',b.dataset.t===fType)});
+  for(const sel of ['#ftype','#btype'])$(sel).querySelectorAll('button').forEach(b=>{b.hidden=catOff(b.dataset.v)});
+}
 function render(){
   paintNew();
   const c=t=>items.filter(i=>i.type===t&&i.statut==='fait').length;
-  $('#stats').innerHTML=`<span class="stat stgo">Mes stats ›</span><span class="stat"><b>${c('film')}</b>films</span><span class="stat"><b>${c('serie')}</b>séries</span><span class="stat"><b>${c('livre')}</b>livres</span><span class="stat"><b>${c('manga')}</b>mangas</span><span class="stat"><b>${c('anime')}</b>animés</span><span class="stat"><b>${c('webtoon')}</b>webtoons</span><span class="stat"><b>${c('spectacle')}</b>spectacles</span>`;
+  $('#stats').innerHTML=`<span class="stat stgo">Mes stats ›</span>`+SCATS.filter(([t])=>!catOff(t)).map(([t,n])=>`<span class="stat"><b>${c(t)}</b>${n.toLowerCase()}</span>`).join('');
+  paintTypes();
   paintGenres();
   const v=view();
-  if(!items.filter(i=>i.statut!=='ignore').length){$('#list').innerHTML=`<div class="empty"><b>Ta liste est vide</b>Touche « Suggestions » dans le menu : je te propose des titres, tu dis si tu les as vus et tu les notes. Ou ajoute un titre avec « Ajouter ».</div>`;return}
+  if(!items.filter(i=>i.statut!=='ignore'&&tOn(i)).length){$('#list').innerHTML=`<div class="empty"><b>Ta liste est vide</b>Touche « Suggestions » dans le menu : je te propose des titres, tu dis si tu les as vus et tu les notes. Ou ajoute un titre avec « Ajouter ».</div>`;return}
   if(!v.length){$('#list').innerHTML=`<div class="empty"><b>Rien ici</b>Aucun titre ne correspond à ta recherche ou à tes filtres.${fGenre||fNote?'<br><button type="button" class="lnk" id="nofilt">Enlever le genre et la note</button>':''}</div>`;return}
   $('#list').innerHTML=v.slice(0,shown).map(i=>{
     const meta=(i.type==='spectacle'?[i.sorte||TNAME.spectacle,i.auteur,i.lieu]:[TNAME[i.type],i.auteur,i.annee]).filter(Boolean).map(esc).join(' · ');
@@ -220,7 +236,7 @@ function render(){
 
 /* menu des genres : ceux présents dans l'onglet choisi, les plus fréquents d'abord */
 function paintGenres(){
-  const cnt=new Map();for(const i of items)if(i.statut!=='ignore'&&(fType==='tout'||i.type===fType))for(const g of genresOf(i))cnt.set(g,(cnt.get(g)||0)+1);
+  const cnt=new Map();for(const i of items)if(i.statut!=='ignore'&&tOn(i)&&(fType==='tout'||i.type===fType))for(const g of genresOf(i))cnt.set(g,(cnt.get(g)||0)+1);
   if(fGenre&&!cnt.has(fGenre))cnt.set(fGenre,0);
   const l=[...cnt].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'fr'));
   const h='<option value="">Tous les genres</option>'+l.map(([g,n])=>`<option value="${esc(g)}"${g===fGenre?' selected':''}>${esc(g)} (${n})</option>`).join('');
@@ -326,7 +342,7 @@ $('#fres').addEventListener('click',async e=>{
 $('#ftype').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cur.type=b.dataset.v;pick=null;$('#fres').innerHTML='';setSyn($('#fsyn'),null);paintForm();$('#ftit').dispatchEvent(new Event('input'))}});
 function openForm(it){
   ed=it||null;pick=null;
-  cur=it?{...it}:{type:fType==='tout'?'film':fType,statut:'fait',note:0};
+  cur=it?{...it}:{type:fType==='tout'?(catOff('film')?firstOn():'film'):fType,statut:'fait',note:0};
   $('#ftitle').textContent=it?'Modifier':'Ajouter';
   $('#ftit').value=cur.titre||'';$('#faut').value=cur.auteur||'';$('#fan').value=cur.annee||'';
   $('#fsa').value=cur.saison||'';$('#fepi').value=cur.episode??'';$('#fto').value=cur.tome??'';$('#ftot').value=cur.tomes||'';$('#fae').value=cur.type==='anime'?(cur.episode??''):'';$('#faet').value=cur.episodes||'';$('#fch').value=cur.chapitre??'';$('#fcht').value=cur.chapitres||'';$('#flieu').value=cur.lieu||'';
@@ -378,7 +394,7 @@ function aniPlus(it){const n=(it.episode||0)+1,tot=it.episodes||(it.ext&&anc[it.
 let bT='film',bS='fait';
 function paintBulk(){$('#btype').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===bT));if(!statsFor(bT).includes(bS))bS='fait';seg($('#bstat'),statsFor(bT).map(s=>[s,sLabel(s,bT)]),bS,v=>{bS=v});$('#bwt').classList.toggle('hide',bT!=='webtoon')}
 $('#btype').addEventListener('click',e=>{const b=e.target.closest('button');if(b){bT=b.dataset.v;paintBulk()}});
-$('#bulk').addEventListener('click',()=>{bT=fType==='tout'?'film':fType;paintBulk();$('#berr').textContent='';$('#ovb').classList.add('on');setTimeout(()=>$('#btxt').focus(),60)});
+$('#bulk').addEventListener('click',()=>{bT=fType==='tout'?(catOff('film')?firstOn():'film'):fType;paintBulk();$('#berr').textContent='';$('#ovb').classList.add('on');setTimeout(()=>$('#btxt').focus(),60)});
 $('#bform').addEventListener('submit',e=>{
   e.preventDefault();
   const lines=$('#btxt').value.split('\n').map(l=>l.trim()).filter(Boolean);
@@ -403,26 +419,22 @@ let extra=ls.get('dv-extra',[]);if(!Array.isArray(extra))extra=[];
 if(!ls.get('dv-extra-v2',0)){extra=extra.filter(x=>!(x.type==='serie'&&x.ext&&x.ext.src==='tmdb'));ls.set('dv-extra',extra);ls.set('dv-extra-v2',1)}
 let skipped=new Set(ls.get(pk('dv-skip'),[]));
 const saveSkip=()=>{ls.set(pk('dv-skip'),[...skipped]);syncSoon()};
-/* catégories proposées : chaque profil peut en décocher (ex. pas de webtoons), réglage synchronisé */
-const SCATS=[['film','Films'],['serie','Séries'],['livre','Livres'],['manga','Mangas'],['anime','Animés'],['webtoon','Webtoons']];
-const catsOk=c=>c&&typeof c==='object'&&Array.isArray(c.off)?{off:c.off.filter(t=>SCATS.some(x=>x[0]===t)),t:+c.t||0}:null;
-let scat=catsOk(ls.get(pk('dv-scat'),null))||{off:[],t:0};
-const catOff=t=>scat.off.includes(t);
 function paintCats(){
   if(sType!=='tout'&&catOff(sType))sType='tout';
   $('#stype').querySelectorAll('button').forEach(b=>{b.hidden=b.dataset.v!=='tout'&&catOff(b.dataset.v);b.setAttribute('aria-pressed',b.dataset.v===sType)});
-  const h=SCATS.map(([t,n])=>`<label class="${catOff(t)?'off':''}"><input type="checkbox" value="${t}"${catOff(t)?'':' checked'}>${n}</label>`).join('');
-  $('#scats').innerHTML=h;$('#gcats').innerHTML=h;
-  const k=scat.off.length;$('#scatw summary').textContent='Catégories proposées'+(k?` (${SCATS.length-k} sur ${SCATS.length})`:'');
-  $('#gcatt').textContent=`Types d'œuvres proposés à ${profil}`+(k?` (${SCATS.length-k} sur ${SCATS.length})`:'');
+  const box=l=>l.map(([t,n])=>`<label class="${catOff(t)?'off':''}"><input type="checkbox" value="${t}"${catOff(t)?'':' checked'}>${n}</label>`).join('');
+  const sl=SCATS.filter(x=>SUGT.includes(x[0]));
+  $('#scats').innerHTML=box(sl);$('#gcats').innerHTML=box(SCATS);
+  const ks=sl.filter(x=>catOff(x[0])).length;$('#scatw summary').textContent='Catégories proposées'+(ks?` (${sl.length-ks} sur ${sl.length})`:'');
+  const k=scat.off.length;$('#gcatt').textContent=`Types d'œuvres de ${profil}`+(k?` (${SCATS.length-k} sur ${SCATS.length})`:'');
   paintSGenre();
 }
 const catChange=e=>{
   const c=e.target;if(!c||c.type!=='checkbox')return;
   const off=new Set(scat.off);if(c.checked)off.delete(c.value);else off.add(c.value);
-  if(off.size>=SCATS.length){c.checked=true;toast('Garde au moins une catégorie.');return}
+  if(off.size>=SCATS.length){c.checked=true;toast('Garde au moins un type d\'œuvre.');return}
   scat={off:SCATS.map(x=>x[0]).filter(t=>off.has(t)),t:Date.now()};ls.set(pk('dv-scat'),scat);syncSoon();
-  paintCats();sStep='ask';sRender();
+  paintCats();render();sStep='ask';sRender();
 };
 $('#scats').addEventListener('change',catChange);$('#gcats').addEventListener('change',catChange);
 /* genre de film dans les suggestions (genres TMDB) : choisi par profil, sur cet appareil */
@@ -570,9 +582,9 @@ $('#smore').addEventListener('click',async()=>{
 /* ---------- nouveautés : nouveaux épisodes et prochaines sorties ---------- */
 /* séries suivies = en cours ou vues, trouvées sur TMDB ; mangas = en cours ou lus, trouvés sur AniList */
 const dayOf=ts=>{if(!ts)return'';const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
-const tvOf=i=>i.type==='serie'&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='tmdb'&&i.ext.kind==='tv'&&i.ext.id;
-const mgOf=i=>(i.type==='manga'||i.type==='webtoon')&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='anilist'&&i.ext.id;
-const anOf=i=>i.type==='anime'&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='anilist'&&i.ext.id;
+const tvOf=i=>i.type==='serie'&&tOn(i)&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='tmdb'&&i.ext.kind==='tv'&&i.ext.id;
+const mgOf=i=>(i.type==='manga'||i.type==='webtoon')&&tOn(i)&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='anilist'&&i.ext.id;
+const anOf=i=>i.type==='anime'&&tOn(i)&&(i.statut==='encours'||i.statut==='fait')&&i.ext&&i.ext.src==='anilist'&&i.ext.id;
 const FRESH=6*3600e3;
 let tvc=ls.get('dv-tv',{}),mgc=ls.get('dv-mg',{}),anc=ls.get('dv-an',{});
 if(!tvc||typeof tvc!=='object')tvc={};if(!mgc||typeof mgc!=='object')mgc={};if(!anc||typeof anc!=='object')anc={};
@@ -722,7 +734,7 @@ function pairs(){
     }else if(LOVED(a))discover.push({fan:'MLO',it:a,to:'PPI'});
   }
   for(const b of B)if(!seenB.has(b.id)&&LOVED(b)&&!A.some(a=>a.type===b.type&&wkey(a.type,a.titre)===wkey(b.type,b.titre)))discover.push({fan:'PPI',it:b,to:'MLO'});
-  const okT=i=>dType==='tout'||(dType==='soiree'?SOIREE(i.type):dType==='lire'?READ(i.type):i.type===dType);
+  const okT=i=>tOn(i)&&(dType==='tout'||(dType==='soiree'?SOIREE(i.type):dType==='lire'?READ(i.type):i.type===dType));
   return {both:both.filter(x=>okT(x.a)),loveWant:loveWant.filter(x=>okT(x.it)).sort((x,y)=>(y.it.note||0)-(x.it.note||0)),
     together:together.filter(x=>okT(x.a)),discover:discover.filter(x=>okT(x.it)&&x.it.type!=='spectacle').sort((x,y)=>(y.it.note||0)-(x.it.note||0)||added(y.it)-added(x.it)),
     nA:A.length,nB:B.length};
@@ -734,7 +746,9 @@ function dRow(it,line,extra){
 }
 let dCache={};
 function paintDuo(){
-  seg($('#dtype'),[['soiree','À regarder'],['film','Films'],['serie','Séries'],['anime','Animés'],['lire','À lire'],['tout','Tout']],dType,v=>{dType=v;dPicked='';paintDuo()});
+  const dOpts=[['soiree','À regarder'],['film','Films'],['serie','Séries'],['anime','Animés'],['lire','À lire'],['tout','Tout']].filter(([v])=>v==='tout'||(v==='soiree'?SCATS.some(([t])=>SOIREE(t)&&!catOff(t)):v==='lire'?SCATS.some(([t])=>READ(t)&&!catOff(t)):!catOff(v)));
+  if(!dOpts.some(x=>x[0]===dType))dType=dOpts[0][0];
+  seg($('#dtype'),dOpts,dType,v=>{dType=v;dPicked='';paintDuo()});
   const P=pairs();dCache={};let h='';
   const reg=it=>{dCache[it.id]=it;return it};
   if(!P.nA||!P.nB){$('#dlist').innerHTML=`<div class="empty"><b>Il manque une liste</b>${!P.nB?'La liste de PPI est vide sur cet appareil.':'La liste de MLO est vide sur cet appareil.'} Remplis les deux, ou active la synchro dans ⚙️ pour récupérer l'autre liste.</div>`;$('#dpick').classList.add('hide');return}
@@ -803,10 +817,11 @@ function wkRow(x,line){
 async function paintWeek(){
   const a=weekStart(wkOff),e=new Date(a);e.setDate(e.getDate()+6);
   $('#wklbl').textContent=(wkOff===0?'Cette semaine · ':wkOff===1?'Semaine prochaine · ':wkOff===-1?'Semaine dernière · ':'')+a.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' – '+e.toLocaleDateString('fr-FR',{day:'numeric',month:'short'});
-  seg($('#wktype'),[['tout','Tout'],['anime','Animés'],['serie','Séries'],['film','Films']],wkType,v=>{wkType=v;paintWeek()});
+  const wOpts=[['tout','Tout'],['anime','Animés'],['serie','Séries'],['film','Films']].filter(([v])=>v==='tout'||!catOff(v));if(!wOpts.some(x=>x[0]===wkType))wkType='tout';
+  seg($('#wktype'),wOpts,wkType,v=>{wkType=v;paintWeek()});
   const my=wkOff;$('#wklist').innerHTML='<p class="hint">Je cherche les sorties…</p>';$('#wkerr').textContent='';
   const r=await weekData(my);if(my!==wkOff)return;
-  const want=t=>wkType==='tout'||wkType===t;let h='';
+  const want=t=>!catOff(t)&&(wkType==='tout'||wkType===t);let h='';
   /* mes séries suivies : épisodes connus cette semaine */
   const days=Array.from({length:7},(_,k)=>{const d=new Date(a);d.setDate(d.getDate()+k);return ymd(d)});
   const mine=[];if(want('serie'))for(const it of items)if(tvOf(it)){const c=tvc[it.ext.id];if(!c)continue;const eps=[...(c.up||[]),...(c.last?[c.last]:[])];const seen=new Set();
@@ -903,7 +918,7 @@ async function syncNow(manual){
       if(cur){skipped=new Set(sk)}
       const lc=catsOk(ls.get(pkp(p,'dv-scat'),null)),rc=catsOk(r.cats);
       const cats=lc&&rc?(rc.t>lc.t?rc:lc):lc||rc;
-      if(cats){ls.set(pkp(p,'dv-scat'),cats);if(cur&&JSON.stringify(cats)!==JSON.stringify(scat)){scat=cats;paintCats();if($('#ovs').classList.contains('on')&&sStep==='ask')sRender()}}
+      if(cats){ls.set(pkp(p,'dv-scat'),cats);if(cur&&JSON.stringify(cats)!==JSON.stringify(scat)){scat=cats;paintCats();render();if($('#ovs').classList.contains('on')&&sStep==='ask')sRender()}}
       const body=JSON.stringify({app:'dejavu',version:1,profil:p,items:merged,del:dl,skip:sk,...(cats?{cats}:{})});
       const remSig=JSON.stringify((Array.isArray(r.items)?r.items:[]).map(sig).sort());
       if(remSig!==newSig||JSON.stringify(r.del||{})!==JSON.stringify(dl)||JSON.stringify(r.skip||[])!==JSON.stringify(sk)||JSON.stringify(rc)!==JSON.stringify(cats))files[SF(p)]={content:body};
@@ -977,12 +992,12 @@ const chapsOf=i=>i.type!=='webtoon'||!vu(i)?0:(i.statut==='fait'?(i.chapitre||i.
 const fmtDur=m=>{const h=Math.round(m/60);if(h<1)return m+' min';if(h<48)return h+' h';const j=Math.floor(h/24),r=h%24;return j+' jour'+(j>1?'s':'')+(r?' '+r+' h':'')};
 const nf=n=>Number(n).toLocaleString('fr-FR');
 let stYear='';
-function statsYears(){return [...new Set(items.filter(i=>vu(i)&&i.date).map(i=>i.date.slice(0,4)))].filter(y=>/^\d{4}$/.test(y)).sort().reverse()}
+function statsYears(){return [...new Set(items.filter(i=>vu(i)&&tOn(i)&&i.date).map(i=>i.date.slice(0,4)))].filter(y=>/^\d{4}$/.test(y)).sort().reverse()}
 function paintStats(){
   const ys=statsYears(),cy=String(new Date().getFullYear());
   if(stYear&&!ys.includes(stYear))stYear='';
   seg($('#styear'),[['','Depuis le début'],...ys.slice(0,6).map(y=>[y,y===cy?'Cette année':y])],stYear,v=>{stYear=v;paintStats()});
-  const L=items.filter(i=>vu(i)&&(!stYear||(i.date||'').startsWith(stYear)));
+  const L=items.filter(i=>vu(i)&&tOn(i)&&(!stYear||(i.date||'').startsWith(stYear)));
   let mins=0,est=false;for(const i of L){const r=minutesOf(i);mins+=r.m;if(r.m&&r.est)est=true}
   const cnt=t=>L.filter(i=>i.type===t&&i.statut==='fait').length;
   const tomes=L.reduce((a,i)=>a+tomesOf(i),0),chaps=L.reduce((a,i)=>a+chapsOf(i),0);

@@ -50,7 +50,7 @@
 :root[data-p=PPI] .gear,:root[data-p=PPI] .prof{background:#ffffff40;border-radius:999px}
 :root[data-p=PPI] .prof button{border-radius:999px}
 :root[data-p=PPI] .prof button[aria-pressed="true"]{background:#fff}
-:root[data-p=PPI] .tabs{background:#fff;border-radius:999px;box-shadow:0 4px 14px #ff8dc022;grid-template-columns:repeat(4,minmax(0,1fr))}
+:root[data-p=PPI] .tabs{background:#fff;border-radius:999px;box-shadow:0 4px 14px #ff8dc022;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:row}
 :root[data-p=PPI] .tabs button{border-radius:999px;color:var(--mute)}
 :root[data-p=PPI] .tabs button[aria-pressed=true]{background:linear-gradient(135deg,#ff8dc0,#c6a8ff);color:#fff;box-shadow:none}
 :root[data-p=PPI] .bar input,:root[data-p=PPI] .bar select{border-radius:999px;border-color:var(--line)}
