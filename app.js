@@ -38,11 +38,11 @@ let profil=ls.get('dv-profil','MLO');if(!PROFILS.includes(profil))profil='MLO';
 const pkp=(p,k)=>p==='MLO'?k:k+'-'+p;
 const pk=k=>pkp(profil,k);
 const IKEY=()=>pk('dejavu-items');
-/* types d'œuvres gérés : chaque profil peut en décocher (ex. pas de webtoons) ; ils disparaissent alors de toute l'appli
+/* types d'œuvres gérés (clé dv-types ; l'ancien réglage des suggestions dv-scat n'est plus utilisé, pour ne rien cacher par surprise) : chaque profil peut en décocher (ex. pas de webtoons) ; ils disparaissent alors de toute l'appli
    pour ce profil (onglets, compteurs, ajout, suggestions, nouveautés, stats, à deux). Les titres restent enregistrés. Réglage synchronisé. */
 const SCATS=[['film','Films'],['serie','Séries'],['livre','Livres'],['manga','Mangas'],['anime','Animés'],['webtoon','Webtoons'],['spectacle','Spectacles']];
 const catsOk=c=>c&&typeof c==='object'&&Array.isArray(c.off)?{off:c.off.filter(t=>SCATS.some(x=>x[0]===t)),t:+c.t||0}:null;
-let scat=catsOk(ls.get(pk('dv-scat'),null))||{off:[],t:0};
+let scat=catsOk(ls.get(pk('dv-types'),null))||{off:[],t:0};
 const catOff=t=>scat.off.includes(t);
 const tOn=i=>!catOff(i.type);
 const firstOn=()=>(SCATS.find(x=>!catOff(x[0]))||['film'])[0];
@@ -430,7 +430,7 @@ const catChange=e=>{
   const c=e.target;if(!c||c.type!=='checkbox')return;
   const off=new Set(scat.off);if(c.checked)off.delete(c.value);else off.add(c.value);
   if(off.size>=SCATS.length){c.checked=true;toast('Garde au moins un type d\'œuvre.');return}
-  scat={off:SCATS.map(x=>x[0]).filter(t=>off.has(t)),t:Date.now()};ls.set(pk('dv-scat'),scat);syncSoon();
+  scat={off:SCATS.map(x=>x[0]).filter(t=>off.has(t)),t:Date.now()};ls.set(pk('dv-types'),scat);syncSoon();
   paintCats();render();sStep='ask';sRender();
 };
 $('#gcats').addEventListener('change',catChange);
@@ -922,10 +922,10 @@ async function syncNow(manual){
         if(cur){items=merged;takeSnap();render();fresh=true}
       }else if(cur)takeSnap();
       if(cur){skipped=new Set(sk)}
-      const lc=catsOk(ls.get(pkp(p,'dv-scat'),null)),rc=catsOk(r.cats);
+      const lc=catsOk(ls.get(pkp(p,'dv-types'),null)),rc=catsOk(r.types);
       const cats=lc&&rc?(rc.t>lc.t?rc:lc):lc||rc;
-      if(cats){ls.set(pkp(p,'dv-scat'),cats);if(cur&&JSON.stringify(cats)!==JSON.stringify(scat)){scat=cats;paintCats();render();if($('#ovs').classList.contains('on')&&sStep==='ask')sRender()}}
-      const body=JSON.stringify({app:'dejavu',version:1,profil:p,items:merged,del:dl,skip:sk,...(cats?{cats}:{})});
+      if(cats){ls.set(pkp(p,'dv-types'),cats);if(cur&&JSON.stringify(cats)!==JSON.stringify(scat)){scat=cats;paintCats();render();if($('#ovs').classList.contains('on')&&sStep==='ask')sRender()}}
+      const body=JSON.stringify({app:'dejavu',version:1,profil:p,items:merged,del:dl,skip:sk,...(cats?{types:cats}:{})});
       const remSig=JSON.stringify((Array.isArray(r.items)?r.items:[]).map(sig).sort());
       if(remSig!==newSig||JSON.stringify(r.del||{})!==JSON.stringify(dl)||JSON.stringify(r.skip||[])!==JSON.stringify(sk)||JSON.stringify(rc)!==JSON.stringify(cats))files[SF(p)]={content:body};
     }
@@ -1126,7 +1126,7 @@ $('#profil').addEventListener('click',e=>{const b=e.target.closest('button');if(
   profil=b.dataset.p;ls.set('dv-profil',profil);
   items=ls.get(IKEY(),[]);if(!Array.isArray(items))items=[];takeSnap();
   skipped=new Set(ls.get(pk('dv-skip'),[]));sLast=null;sStep='ask';
-  sgLoad();scat=catsOk(ls.get(pk('dv-scat'),null))||{off:[],t:0};paintCats();
+  sgLoad();scat=catsOk(ls.get(pk('dv-types'),null))||{off:[],t:0};paintCats();
   q='';$('#q').value='';fGenre='';shown=60;paintProfil();render();paintBackupNudge();fillPosters();checkNew(false);toast('Liste de '+profil+'.')});
 paintProfil();
 
