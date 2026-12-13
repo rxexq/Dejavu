@@ -41,7 +41,6 @@ const IKEY=()=>pk('dejavu-items');
 /* types d'œuvres gérés : chaque profil peut en décocher (ex. pas de webtoons) ; ils disparaissent alors de toute l'appli
    pour ce profil (onglets, compteurs, ajout, suggestions, nouveautés, stats, à deux). Les titres restent enregistrés. Réglage synchronisé. */
 const SCATS=[['film','Films'],['serie','Séries'],['livre','Livres'],['manga','Mangas'],['anime','Animés'],['webtoon','Webtoons'],['spectacle','Spectacles']];
-const SUGT=['film','serie','livre','manga','anime','webtoon'];
 const catsOk=c=>c&&typeof c==='object'&&Array.isArray(c.off)?{off:c.off.filter(t=>SCATS.some(x=>x[0]===t)),t:+c.t||0}:null;
 let scat=catsOk(ls.get(pk('dv-scat'),null))||{off:[],t:0};
 const catOff=t=>scat.off.includes(t);
@@ -423,9 +422,7 @@ function paintCats(){
   if(sType!=='tout'&&catOff(sType))sType='tout';
   $('#stype').querySelectorAll('button').forEach(b=>{b.hidden=b.dataset.v!=='tout'&&catOff(b.dataset.v);b.setAttribute('aria-pressed',b.dataset.v===sType)});
   const box=l=>l.map(([t,n])=>`<label class="${catOff(t)?'off':''}"><input type="checkbox" value="${t}"${catOff(t)?'':' checked'}>${n}</label>`).join('');
-  const sl=SCATS.filter(x=>SUGT.includes(x[0]));
-  $('#scats').innerHTML=box(sl);$('#gcats').innerHTML=box(SCATS);
-  const ks=sl.filter(x=>catOff(x[0])).length;$('#scatw summary').textContent='Catégories proposées'+(ks?` (${sl.length-ks} sur ${sl.length})`:'');
+  $('#gcats').innerHTML=box(SCATS);
   const k=scat.off.length;$('#gcatt').textContent=`Types d'œuvres de ${profil}`+(k?` (${SCATS.length-k} sur ${SCATS.length})`:'');
   paintSGenre();
 }
@@ -436,7 +433,7 @@ const catChange=e=>{
   scat={off:SCATS.map(x=>x[0]).filter(t=>off.has(t)),t:Date.now()};ls.set(pk('dv-scat'),scat);syncSoon();
   paintCats();render();sStep='ask';sRender();
 };
-$('#scats').addEventListener('change',catChange);$('#gcats').addEventListener('change',catChange);
+$('#gcats').addEventListener('change',catChange);
 /* genre de film dans les suggestions (genres TMDB) : choisi par profil, sur cet appareil */
 const MGEN=[[28,'Action'],[12,'Aventure'],[16,'Animation'],[35,'Comédie'],[80,'Crime'],[99,'Documentaire'],[18,'Drame'],[10751,'Familial'],[14,'Fantastique'],[10752,'Guerre'],[36,'Histoire'],[27,'Horreur'],[10402,'Musique'],[9648,'Mystère'],[10749,'Romance'],[878,'Science-fiction'],[53,'Thriller'],[37,'Western']];
 let sGenre=0;const sgLoad=()=>{const g=+ls.get(pk('dv-sgenre'),0);sGenre=MGEN.some(x=>x[0]===g)?g:0};sgLoad();
