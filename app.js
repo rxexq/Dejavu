@@ -86,7 +86,7 @@ const tmVote=m=>m&&m.vote_count>=5&&m.vote_average?Math.round(m.vote_average*10)
 const aniVote=m=>m&&m.averageScore?m.averageScore/10:null;
 /* animé japonais sur TMDB (genre Animation + japonais) : on le laisse à l'onglet Animés (AniList) */
 const tmAnime=m=>(m.genre_ids||[]).includes(16)&&(m.original_language==='ja'||(m.origin_country||[]).includes('JP'));
-const fromTmdb=(m,kind)=>({vote:tmVote(m),type:kind==='tv'?'serie':'film',titre:kind==='tv'?m.name:m.title,annee:String((kind==='tv'?m.first_air_date:m.release_date)||'').slice(0,4),poster:m.poster_path?TIMG+m.poster_path:'',ext:{src:'tmdb',kind,id:m.id},...(kind==='movie'&&Array.isArray(m.genre_ids)?{gid:m.genre_ids}:{})});
+const fromTmdb=(m,kind)=>({vote:tmVote(m),type:kind==='tv'?'serie':'film',titre:kind==='tv'?m.name:m.title,annee:String((kind==='tv'?m.first_air_date:m.release_date)||'').slice(0,4),poster:m.poster_path?TIMG+m.poster_path:'',ext:{src:'tmdb',kind,id:m.id},...(Array.isArray(m.genre_ids)?{gid:m.genre_ids}:{})});
 const ANFIELDS='id title{romaji english} coverImage{large} averageScore episodes status startDate{year} studios(isMain:true){nodes{name}}';
 const fromAniA=m=>({vote:aniVote(m),type:'anime',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.studios&&m.studios.nodes||[]).map(n=>n.name).slice(0,2).join(', '),poster:m.coverImage&&m.coverImage.large||'',episodes:m.episodes||null,ext:{src:'anilist',id:m.id}});
 const fromAni=m=>({vote:aniVote(m),type:'manga',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.staff&&m.staff.nodes||[]).map(n=>n.name.full).join(', '),poster:m.coverImage&&m.coverImage.large||'',tomes:m.status==='FINISHED'&&m.volumes?m.volumes:null,ext:{src:'anilist',id:m.id}});
@@ -436,14 +436,23 @@ const catChange=e=>{
 $('#gcats').addEventListener('change',catChange);
 /* genre de film dans les suggestions (genres TMDB) : choisi par profil, sur cet appareil */
 const MGEN=[[28,'Action'],[12,'Aventure'],[16,'Animation'],[35,'Comédie'],[80,'Crime'],[99,'Documentaire'],[18,'Drame'],[10751,'Familial'],[14,'Fantastique'],[10752,'Guerre'],[36,'Histoire'],[27,'Horreur'],[10402,'Musique'],[9648,'Mystère'],[10749,'Romance'],[878,'Science-fiction'],[53,'Thriller'],[37,'Western']];
-let sGenre=0;const sgLoad=()=>{const g=+ls.get(pk('dv-sgenre'),0);sGenre=MGEN.some(x=>x[0]===g)?g:0};sgLoad();
+/* genres de séries TMDB (sans talk-shows, infos, télé-réalité, feuilletons, jeunesse) */
+const TGEN=[[10759,'Action et aventure'],[16,'Animation'],[35,'Comédie'],[80,'Crime'],[99,'Documentaire'],[18,'Drame'],[10751,'Familial'],[9648,'Mystère'],[10765,'Science-fiction et fantastique'],[10768,'Guerre et politique'],[37,'Western']];
+const GENS={film:MGEN,serie:TGEN};
+/* genre choisi pour les films et pour les séries, par profil */
+let sGenres={film:0,serie:0};
+const sgLoad=()=>{const o=ls.get(pk('dv-sgenre2'),null),old=+ls.get(pk('dv-sgenre'),0);const r={film:0,serie:0};
+  for(const t of ['film','serie']){const g=+((o&&o[t])||(t==='film'&&!o?old:0));r[t]=GENS[t].some(x=>x[0]===g)?g:0}sGenres=r};sgLoad();
+const curG=()=>GENS[sType]?sGenres[sType]||0:0;
 function paintSGenre(){
-  $('#sgw').classList.toggle('hide',sType!=='film');
-  const el=$('#sgenre');if(!el.options.length||el.options.length<2)el.innerHTML='<option value="0">Tous les genres</option>'+MGEN.map(([i,n])=>`<option value="${i}">${n}</option>`).join('');
-  el.value=String(sGenre);
+  const L=GENS[sType];$('#sgw').classList.toggle('hide',!L);if(!L)return;
+  $('#sgwl').textContent=sType==='film'?'Genre de film':'Genre de série';
+  const el=$('#sgenre'),h='<option value="0">Tous les genres</option>'+L.map(([i,n])=>`<option value="${i}">${n}</option>`).join('');
+  if(el.dataset.t!==sType){el.innerHTML=h;el.dataset.t=sType}
+  el.value=String(curG());
 }
-$('#sgenre').addEventListener('change',()=>{sGenre=+$('#sgenre').value||0;ls.set(pk('dv-sgenre'),sGenre);sStep='ask';sRender();
-  if(sGenre&&pool().length<3&&tmdbKey()&&!$('#smore').disabled)$('#smore').click()});
+$('#sgenre').addEventListener('change',()=>{if(!GENS[sType])return;sGenres={...sGenres,[sType]:+$('#sgenre').value||0};ls.set(pk('dv-sgenre2'),sGenres);sStep='ask';sRender();
+  if(curG()&&pool().length<3&&tmdbKey()&&!$('#smore').disabled)$('#smore').click()});
 const seed=SUGG.map((a,i)=>({type:wtype(a[0],a[1]),titre:a[1].replace(/\s*\(anime\)\s*$/i,''),annee:a[2],auteur:a[3],tomes:a[4]||null,r:((i*2654435761)>>>0)%1000})).sort((a,b)=>a.r-b.r);
 /* tout ce qui est déjà répondu (liste + titres passés), par titre et par identifiant TMDB/AniList */
 function taken(){
@@ -457,7 +466,7 @@ function pool(){
   const t=taken(),seen=new Set();
   return [...extra,...seed].filter(x=>{const k=wkey(x.type,x.titre),e=xid(extOf(x));
     if(t.has(k)||seen.has(k)||(e&&(t.has(e)||seen.has(e))))return false;
-    seen.add(k);if(e)seen.add(e);return sType==='tout'?!catOff(x.type):x.type===sType&&(sType!=='film'||!sGenre||(x.gid||(pcache[key(x.type,x.titre)+'|'+(x.annee||'')]||{}).gid||[]).includes(sGenre))});
+    seen.add(k);if(e)seen.add(e);return sType==='tout'?!catOff(x.type):x.type===sType&&(!curG()||(x.gid||(pcache[key(x.type,x.titre)+'|'+(x.annee||'')]||{}).gid||[]).includes(curG()))});
 }
 /* note publique : sur la suggestion, sinon trouvée avec l'affiche, sinon demandée à part (une fois par titre) */
 let vcache=ls.get('dv-vc',{});
@@ -480,7 +489,7 @@ function sRender(){
   const n=items.filter(i=>i.statut!=='ignore').length;
   $('#sfoot').textContent=`${n} titre${n>1?'s':''} dans ta liste · ${p.length} suggestion${p.length>1?'s':''} restante${p.length>1?'s':''}`;
   const undo=sLast?`<button type="button" class="lnk" id="sundo">Annuler ma dernière réponse (${esc(sLast.titre)})</button>`:'';
-  if(!sCur){$('#scard').innerHTML=`<div class="empty"><b>${sType==='film'&&sGenre?'Plus de film de ce genre à proposer':'Plus rien à proposer ici'}</b>${sType==='film'&&sGenre&&!tmdbKey()?'Ajoute ta clé TMDB dans les réglages pour trouver des films par genre.<br>':''}Touche « Plus de suggestions » juste en dessous.${skipped.size?`<br><button type="button" class="lnk" id="sreset">Revoir les ${skipped.size} titres passés</button>`:''}</div>${undo}`;return}
+  if(!sCur){$('#scard').innerHTML=`<div class="empty"><b>${curG()?`Plus ${sType==='film'?'de film':'de série'} de ce genre à proposer`:'Plus rien à proposer ici'}</b>${curG()&&!tmdbKey()?`Ajoute ta clé TMDB dans les réglages pour trouver des ${sType==='film'?'films':'séries'} par genre.<br>`:''}Touche « Plus de suggestions » juste en dessous.${skipped.size?`<br><button type="button" class="lnk" id="sreset">Revoir les ${skipped.size} titres passés</button>`:''}</div>${undo}`;return}
   prefetch(p);fetchVote(sCur);
   const c=sCur,t=c.type,meta=[c.auteur,c.annee,c.tomes?c.tomes+' tomes':''].filter(Boolean).map(esc).join(' · ');
   let qq='';
@@ -545,18 +554,18 @@ $('#sopen').addEventListener('click',()=>{sStep='ask';paintCats();sRender();$('#
 let page=ls.get('dv-page',{film:0,serie:0,manga:0});
 $('#smore').addEventListener('click',async()=>{
   const btn=$('#smore');btn.disabled=true;btn.textContent='Je cherche des idées…';$('#serr').textContent='';
-  const want=t=>sType==='tout'?!catOff(t):sType===t;const found=[];const gOn=sType==='film'&&sGenre;
+  const want=t=>sType==='tout'?!catOff(t):sType===t;const found=[];const gOn=curG(),gk_=sType==='serie'?'tv':'movie';
   const liked=items.filter(i=>(i.note>=4||i.statut==='interesse')&&i.ext&&(i.ext.src==='tmdb'||i.ext.src==='anilist')&&want(i.type)).sort(()=>Math.random()-.5).slice(0,5);
   try{
     for(const it of liked){
-      if(it.ext.src==='tmdb'&&tmdbKey()){const k=it.ext.kind==='tv'?'tv':'movie';const d=await tmdb(`/${k}/${it.ext.id}/recommendations`);found.push(...d.results.slice(0,10).filter(m=>(k!=='tv'||!tmAnime(m))&&(k!=='movie'||!gOn||(m.genre_ids||[]).includes(sGenre))).map(m=>fromTmdb(m,k)))}
+      if(it.ext.src==='tmdb'&&tmdbKey()){const k=it.ext.kind==='tv'?'tv':'movie';const d=await tmdb(`/${k}/${it.ext.id}/recommendations`);found.push(...d.results.slice(0,10).filter(m=>(k!=='tv'||!tmAnime(m))&&(!gOn||(m.genre_ids||[]).includes(gOn))).map(m=>fromTmdb(m,k)))}
       if(it.ext.src==='anilist'){const d=await anilist(`query($id:Int){Media(id:$id){recommendations(perPage:10,sort:RATING_DESC){nodes{mediaRecommendation{${AFIELDS} type}}}}}`,{id:it.ext.id});
         const an=it.type==='anime';found.push(...d.Media.recommendations.nodes.map(n=>n.mediaRecommendation).filter(m=>m&&m.type===(an?'ANIME':'MANGA')).map(an?fromAniA:fromAniAny).filter(x=>want(x.type)))}
     }
     if(gOn&&!tmdbKey())throw new Error('nokey');
-    if(gOn&&found.length<10){const gk='g'+sGenre;page[gk]=(page[gk]||0)+1;
-      const d=await tmdb('/discover/movie',{with_genres:String(sGenre),sort_by:'vote_average.desc','vote_count.gte':'500',include_adult:'false',page:page[gk]});
-      found.push(...d.results.map(m=>fromTmdb(m,'movie')));ls.set('dv-page',page)}
+    if(gOn&&found.length<10){const gk=(gk_==='tv'?'t':'g')+gOn;page[gk]=(page[gk]||0)+1;
+      const d=await tmdb('/discover/'+gk_,{with_genres:String(gOn),sort_by:'vote_average.desc','vote_count.gte':gk_==='tv'?'200':'500',include_adult:'false',...(gk_==='tv'?{without_genres:'10767,10763,10764,10766'}:{}),page:page[gk]});
+      found.push(...d.results.filter(m=>gk_!=='tv'||!tmAnime(m)).map(m=>fromTmdb(m,gk_)));ls.set('dv-page',page)}
     else if(found.length<10){
       if(want('film')&&tmdbKey()){page.film++;const d=await tmdb('/movie/top_rated',{page:page.film,region:'FR'});found.push(...d.results.map(m=>fromTmdb(m,'movie')))}
       if(want('serie')&&tmdbKey()){page.serie++;const d=await tmdb('/tv/top_rated',{page:page.serie});found.push(...d.results.filter(m=>!tmAnime(m)).map(m=>fromTmdb(m,'tv')))}
