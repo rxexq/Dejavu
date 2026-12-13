@@ -89,7 +89,7 @@ const tmAnime=m=>(m.genre_ids||[]).includes(16)&&(m.original_language==='ja'||(m
 const fromTmdb=(m,kind)=>({vote:tmVote(m),type:kind==='tv'?'serie':'film',titre:kind==='tv'?m.name:m.title,annee:String((kind==='tv'?m.first_air_date:m.release_date)||'').slice(0,4),poster:m.poster_path?TIMG+m.poster_path:'',ext:{src:'tmdb',kind,id:m.id},...(Array.isArray(m.genre_ids)?{gid:m.genre_ids}:{})});
 const ANFIELDS='id title{romaji english} coverImage{large} averageScore episodes status startDate{year} studios(isMain:true){nodes{name}}';
 const fromAniA=m=>({vote:aniVote(m),type:'anime',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.studios&&m.studios.nodes||[]).map(n=>n.name).slice(0,2).join(', '),poster:m.coverImage&&m.coverImage.large||'',episodes:m.episodes||null,ext:{src:'anilist',id:m.id}});
-const fromAni=m=>({vote:aniVote(m),type:'manga',titre:m.title.english||m.title.romaji,annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.staff&&m.staff.nodes||[]).map(n=>n.name.full).join(', '),poster:m.coverImage&&m.coverImage.large||'',tomes:m.status==='FINISHED'&&m.volumes?m.volumes:null,ext:{src:'anilist',id:m.id}});
+const fromAni=m=>({vote:aniVote(m),type:'manga',titre:m.title.english||m.title.romaji,titre2:m.title.romaji||'',annee:m.startDate&&m.startDate.year?String(m.startDate.year):'',auteur:(m.staff&&m.staff.nodes||[]).map(n=>n.name.full).join(', '),poster:m.coverImage&&m.coverImage.large||'',tomes:m.status==='FINISHED'&&m.volumes?m.volumes:null,ext:{src:'anilist',id:m.id}});
 /* webtoons : AniList les range avec les mangas, souvent venus de Corée (manhwa) ou de Chine (manhua) */
 const fromAniW=m=>({...fromAni(m),type:'webtoon',tomes:null,chapitres:m.chapters||null});
 const fromAniAny=m=>m.countryOfOrigin&&m.countryOfOrigin!=='JP'?fromAniW(m):fromAni(m);
@@ -474,6 +474,7 @@ const voteFor=c=>{if(c.vote)return c.vote;const pc=pcache[key(c.type,c.titre)+'|
 const vtried=new Set();
 function fetchVote(c){
   const ex=extOf(c),e=xid(ex);if(!e||voteFor(c)||e in vcache||vtried.has(e))return;
+  if(c.type==='serie'||c.type==='anime'||c.type==='manga')return; /* la note vient avec les épisodes / tomes (fetchInfo) */
   if(ex.src==='tmdb'&&!tmdbKey())return;if(ex.src!=='tmdb'&&ex.src!=='anilist')return;
   vtried.add(e);
   (ex.src==='tmdb'?tmdb(`/${ex.kind==='tv'?'tv':'movie'}/${ex.id}`).then(tmVote):anilist('query($id:Int){Media(id:$id){averageScore}}',{id:ex.id}).then(d=>aniVote(d&&d.Media)))
@@ -489,16 +490,25 @@ function fetchInfo(c){
   itried.add(e);
   (tv?tmdb('/tv/'+ex.id).then(d=>{if(!(e in vcache)){vcache[e]=tmVote(d);ls.set('dv-vc',vcache)}
       return {sa:d.number_of_seasons||0,ep:d.number_of_episodes||0,fin:d.status==='Ended'||d.status==='Canceled'}})
-    :anilist('query($id:Int){Media(id:$id){episodes volumes status nextAiringEpisode{episode}}}',{id:ex.id}).then(d=>{const m=d&&d.Media;if(!m)return null;const fin=m.status==='FINISHED'||m.status==='CANCELLED';
+    :anilist('query($id:Int){Media(id:$id){episodes volumes status averageScore nextAiringEpisode{episode}}}',{id:ex.id}).then(d=>{const m=d&&d.Media;if(!m)return null;if(!(e in vcache)){vcache[e]=aniVote(m);ls.set('dv-vc',vcache)}const fin=m.status==='FINISHED'||m.status==='CANCELLED';
       return c.type==='anime'?{ep:m.nextAiringEpisode?m.nextAiringEpisode.episode-1:(m.episodes||0),fin:fin||(!m.nextAiringEpisode&&m.status!=='RELEASING'&&m.status!=='NOT_YET_RELEASED'&&!!m.episodes),bientot:m.status==='NOT_YET_RELEASED'}:{vol:m.volumes||0,fin}}))
-    .then(r=>{if(!r)return;icache[e]={...r,t:Date.now()};ls.set('dv-ic',icache);if(sCur===c&&sStep==='ask')sRender()}).catch(()=>{});
+    .then(r=>{if(!r)return;icache[e]={...r,t:Date.now()};ls.set('dv-ic',icache);if(sCur===c&&sStep==='ask')sRender()}).catch(()=>{itried.delete(e)});
+}
+/* chiffre français d'un manga : par son titre ou un autre nom connu (accents, ponctuation et majuscules ignorés) */
+const nkey=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+let frIdx=null;
+function frOf(c){
+  if(c.tfr)return c.tfr;if(c.type!=='manga'||typeof TOMES_FR==='undefined')return null;
+  if(!frIdx){frIdx={};for(const k in TOMES_FR)frIdx[nkey(k)]=k;if(typeof TOMES_FR_ALIAS!=='undefined')for(const a in TOMES_FR_ALIAS)if(TOMES_FR[TOMES_FR_ALIAS[a]])frIdx[nkey(a)]=TOMES_FR_ALIAS[a]}
+  const k=frIdx[nkey(c.titre)]||frIdx[nkey(c.titre2)];const v=k&&TOMES_FR[k];return v?{n:v[0],ec:!!v[1]}:null;
 }
 const nb=n=>Number(n).toLocaleString('fr-FR');
 /* ligne « parus » de la suggestion : tomes en France pour les mangas, saisons et épisodes pour les séries et animés */
 function paru(c){
   const t=c.type,i=infoFor(c);
   if(t==='manga'){
-    if(c.tfr)return `${nb(c.tfr.n)} tome${c.tfr.n>1?'s':''} parus en France${c.tfr.ec?' · série en cours':' · série terminée'}`;
+    const fr=frOf(c);if(fr)return `${nb(fr.n)} tome${fr.n>1?'s':''} parus en France${fr.ec?' · série en cours':' · série terminée'}`;
+    if(!i&&c.tomes)return `${nb(c.tomes)} tomes`;
     if(i&&i.vol)return `${nb(i.vol)} tome${i.vol>1?'s':''} au Japon${i.fin?' · série terminée':''} (pas de chiffre pour la France)`;
     if(i)return i.fin?'Série terminée':'Série en cours au Japon';
     return '';
@@ -531,7 +541,7 @@ function sRender(){
       <button type="button" class="lnk" data-a="skip">Je ne connais pas, passer</button></div>`;
   }else if(sStep==='prog'){
     qq=(t==='webtoon'?`<p class="sq">Tu en es à quel chapitre ?</p><div class="sin"><label>Dernier chapitre lu<input id="sch" type="number" min="1" inputmode="numeric" value="1"></label></div>`
-      :t==='manga'?`<p class="sq">Tu en es à quel tome ?</p><div class="sin"><label>Dernier tome lu<input id="sto" type="number" min="1" inputmode="numeric" value="1"></label><label>Tomes parus<input id="stot" type="number" min="1" inputmode="numeric" value="${esc(c.tomes||(infoFor(c)||{}).vol||'')}"></label></div>`
+      :t==='manga'?`<p class="sq">Tu en es à quel tome ?</p><div class="sin"><label>Dernier tome lu<input id="sto" type="number" min="1" inputmode="numeric" value="1"></label><label>Tomes parus<input id="stot" type="number" min="1" inputmode="numeric" value="${esc((frOf(c)||{}).n||c.tomes||(infoFor(c)||{}).vol||'')}"></label></div>`
       :t==='anime'?`<p class="sq">Tu en es où ?</p><div class="sin"><label>Épisode<input id="sepi" type="number" min="0" inputmode="numeric" value="1"></label></div>`
       :`<p class="sq">Tu en es où ?</p><div class="sin"><label>Saison<input id="ssa" type="number" min="1" inputmode="numeric" value="1"></label><label>Épisode<input id="sepi" type="number" min="0" inputmode="numeric" value="1"></label></div>`)
       +`<div class="sacts" style="margin-top:10px"><button type="button" class="btn" data-a="progok">Continuer</button></div>`;
@@ -548,7 +558,7 @@ function sRender(){
 function sSave(statut,note){
   const c=sCur,pc=pcache[key(c.type,c.titre)+'|'+(c.annee||'')]||{};
   const data=clean({id:uid(),type:c.type,titre:c.titre,auteur:c.auteur||'',annee:c.annee||'',statut,note:note||0,poster:posterFor(c),ext:c.ext||pc.ext,cree:Date.now(),maj:Date.now(),...sTmp});
-  const tomes=c.tomes||pc.tomes;
+  const fr=frOf(c),tomes=(fr&&fr.n)||c.tomes||pc.tomes;
   if(c.type==='manga'&&tomes&&data.tomes==null)data.tomes=tomes;
   if(c.type==='manga'&&statut==='fait'&&data.tomes&&data.tome==null)data.tome=data.tomes;
   const chs=c.chapitres||pc.chapitres;if(c.type==='webtoon'&&chs&&data.chapitres==null)data.chapitres=chs;
